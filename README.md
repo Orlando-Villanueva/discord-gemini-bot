@@ -1,138 +1,72 @@
-# Discord Gemini Bot
+# Discord AI Bot
 
-A minimal, self-hosted Discord assistant powered by the Google AI Studio Gemini API. It offers slash commands, an **Ask About Message** context action, and optional Google Search grounding.
+A Node.js Discord bot powered by the OpenAI Responses API. It verifies Discord's signed HTTP interactions and acknowledges them before asking GPT-6 Luna for a response. It can run on Laravel Cloud without a persistent Discord Gateway connection.
 
-This is a developer-first template, not a hosted service: you create and control your own Discord application, provide and pay for your own Gemini API key, and run the bot on your own machine or Node-compatible host.
+- `/ask` posts the answer in the configured private server channel.
+- **Ask About Message** opens a form. The answer and its message preview are visible only to the person who submitted it.
+- Both commands enforce the exact configured channel, including when the form is submitted. Threads have separate channel IDs.
+- Web search is opt-in per request. Use `search: true` on `/ask`, or enter `yes` in the message form.
+- `/ping` replies privately and can be used to check Discord connectivity.
 
-## Features
+## Upgrade from the Gemini bot
 
-- Slash-command-first interaction, so the bot does not require Discord's `MESSAGE_CONTENT` privileged intent.
-- `/ask` with optional Google Search grounding for web-backed responses.
-- **Ask About Message**, a message-context action that lets a user choose the exact message they want Gemini to analyze.
-- Self-identifying answers with a compact Gemini-generated subject heading (and, for message actions, a compact message preview) above the model response.
-- Environment-based configuration for the model, output limit, reasoning level, system instruction, and emoji style.
+Keep your existing Discord application ID and bot token. Add `DISCORD_PUBLIC_KEY`, `DISCORD_CHANNEL_ID`, and `OPENAI_API_KEY` to your configuration. The new version reads `OPENAI_*` settings for its model requests. Once your setup works, remove the old `GEMINI_*` entries from this bot's configuration.
 
-## 1. Prerequisites
+The old process received commands over the Discord Gateway. This version receives them at the **Interactions Endpoint URL** in the Discord Developer Portal. Setting that URL changes delivery for the whole Discord application. Record the previous value before a temporary test. Restore it afterward, or clear the field if the app previously used the Gateway, then verify the saved setting. [Discord interaction delivery](https://docs.discord.com/developers/interactions/receiving-and-responding#receiving-an-interaction)
 
-- Node.js 20+
-- A Discord account with access to the [Discord Developer Portal](https://discord.com/developers/applications)
-- A Google account with access to [Google AI Studio](https://aistudio.google.com/)
+## Local setup
 
-Note: Google's Gemini API quickstart currently says Node.js 18+, but the current `@google/genai` JavaScript SDK docs say Node.js 20+. This project pins Node 20 to stay on the safer side.
+Use Node.js 20 or later. For live testing, create a separate application in the [Discord Developer Portal](https://discord.com/developers/applications) and install it in a dedicated test guild with the `bot` and `applications.commands` scopes.
 
-## 2. Create and install your Discord bot
+1. Copy the **Application ID** and **Public Key** from **General Information**, and get the bot token from **Bot**.
+2. Give the bot **View Channel**, **Send Messages**, and **Read Message History** in the test channel. Restrict visibility of the designated channel in Discord's permissions.
+3. Enable **Message Content Intent** in the test application's **Bot** settings. Discord includes the selected message in the context command. On form submission the bot fetches the message again, so the form works across a restart or on another replica. This REST fetch needs content access and uses the message as it exists at submission time.
+4. Create a project key in [OpenAI Platform](https://platform.openai.com/api-keys).
 
-1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create a new application.
-2. Open the **Bot** section and create or reveal the bot user.
-3. Reset and copy the bot token. Put it in `DISCORD_TOKEN`.
-4. Copy the **Application ID** from **General Information**. Put it in `DISCORD_CLIENT_ID`.
-5. Open **Installation** and enable **Guild Install**.
-6. In the Guild Install settings, add these scopes:
-   - `bot`
-   - `applications.commands`
-7. Request only the **Send Messages** bot permission.
-8. Copy Discord's generated install link, open it, and install the app in a server you manage.
+Install dependencies and create the local config if you do not already have one.
 
-Recommendation: keep a test server just for development, then set `DISCORD_GUILD_ID` to that server ID. Guild-scoped commands update immediately, which is much nicer while iterating.
-
-Need a walkthrough of the Discord portal? See Discord's official [Build your first bot guide](https://docs.discord.com/developers/quick-start/getting-started).
-
-## 3. Create the Google AI Studio API key
-
-1. Open [Google AI Studio](https://aistudio.google.com/).
-2. Create an API key.
-3. Put it in `GEMINI_API_KEY`.
-
-## 4. Configure the project
-
-```bash
-cp .env.example .env
-npm install
+```sh
+npm ci
+cp -n .env.example .env
 ```
 
-Then fill in `.env`:
+Fill in the ignored `.env` using the test application and guild.
 
-```env
-DISCORD_TOKEN=your_bot_token
-DISCORD_CLIENT_ID=your_application_id
-DISCORD_GUILD_ID=your_test_server_id
-GEMINI_API_KEY=your_google_ai_studio_key
-```
+| Variable | Purpose |
+| --- | --- |
+| `DISCORD_TOKEN` | Bot token for registration and fetching the selected message |
+| `DISCORD_CLIENT_ID` | Discord application ID |
+| `DISCORD_PUBLIC_KEY` | Discord application's Ed25519 public key |
+| `DISCORD_CHANNEL_ID` | Exact ID of the private server channel allowed to use the AI commands |
+| `DISCORD_GUILD_ID` | Guild ID for command registration. Omit it only when intentionally registering globally. |
+| `OPENAI_API_KEY` | OpenAI project API key |
+| `PORT` | HTTP listen port, defaults to `3000` |
 
-Optional knobs:
+`OPENAI_MODEL` defaults to `gpt-6-luna`, `OPENAI_MAX_OUTPUT_TOKENS` to `4096`, and `OPENAI_REASONING_EFFORT` to `medium`. Any model override must support the Responses API, the chosen reasoning effort, and web search if enabled on a request. Use `SYSTEM_INSTRUCTION` to configure the bot persona or set `DISCORD_EMOJI_STYLE=off` to disable the optional emoji guidance.
 
-- `GEMINI_MODEL` defaults to `gemini-3.8-flash`, the latest generally available Gemini Flash model.
-- `GEMINI_MAX_OUTPUT_TOKENS` defaults to `4096`, leaving room for Gemini's reasoning tokens before the visible answer.
-- `GEMINI_THINKING_LEVEL` defaults to `medium` for a balance of quality and latency. Use `low` for faster replies or `high` when a task needs deeper reasoning.
-- `DISCORD_EMOJI_STYLE` defaults to `light`, which allows occasional restrained emoji use; set it to `off` to keep replies emoji-free
-- `SYSTEM_INSTRUCTION` lets you control the bot persona
-
-## 5. Register the slash commands
-
-```bash
-npm run register
-```
-
-If `DISCORD_GUILD_ID` is set, commands register only in that server and appear quickly. If it is blank, commands register globally and can take longer to show up.
-
-## 6. Run locally
-
-```bash
+```sh
+npm test
 npm start
 ```
 
-You should see a login message in the terminal. Then test these commands in Discord:
+`GET /health` confirms that the local process is accepting traffic. `npm test` starts a local HTTP server with generated Discord signing keys and mocked outbound services.
 
-- `/ping`
-- `/ask prompt: Explain vector databases in simple terms`
-- `/ask prompt: What changed in OpenAI this week? search: true`
-- Right-click a message -> `Apps` -> `Ask About Message`
+## Live Discord verification
 
-When `search: true` is enabled, the bot tells Gemini to use Google Search grounding so it can answer with fresher web-backed information and include source links in the response.
+1. For a test on your machine, expose the local server through a temporary HTTPS tunnel. For a hosted test, use the deployment's HTTPS address.
+2. Check `GET /health` on that address. An unsigned `POST /interactions` should return HTTP `401`.
+3. Set **Interactions Endpoint URL** to `https://<test-host>/interactions`. Discord validates it with a signed PING request. Use a separate test application by default. For an approved test on an existing app, save its endpoint value first and restore it after the test.
+4. Set `DISCORD_GUILD_ID` to the test server and run `npm run register`. Run `/ping` and `/ask` with and without search. Check that Discord shows the loading state promptly and that search replies include a clickable source.
+5. With Message Content Intent enabled, run **Ask About Message** on a test message. Check that the reply stays private. Try both AI commands in another channel and verify the bot denies them.
 
-The `Ask About Message` context-menu command lets you target a specific Discord message and then type your own instruction, such as "summarize this", "rewrite this politely", or "fact-check this". This gives the bot message-level context without requiring full channel-reading memory.
+## Laravel Cloud
 
-Every substantive answer asks Gemini for a concise 3–8 word subject heading, then shows that heading above the response so the topic remains clear even when Discord collapses the slash-command arguments. If Gemini does not return the requested subject marker, the bot falls back to a shortened version of the query. Public `/ask` replies show the generated subject in the channel; private `Ask About Message` replies also show the target author and a short message preview.
+Connect the Git repository to a [Node.js environment](https://cloud.laravel.com/docs/deploy-guides/nodejs) and select the branch that contains the HTTP migration. Use `npm ci` as the build command and `node src/index.js` as the start command. The app listens on the Cloud-provided `PORT` and serves `GET /health` for an HTTP health check. Set the environment variables in Cloud and store the Discord token and OpenAI API key as secrets. The bot needs no database.
 
-If you want the lowest-cost Gemini 3 option instead, set `GEMINI_MODEL=gemini-3.5-flash-lite` in your local `.env`. Set `GEMINI_THINKING_LEVEL=low` for fast, inexpensive replies.
+Use a [current-generation Flex size](https://cloud.laravel.com/docs/compute#scale-to-zero) for hibernation. Laravel Cloud documents wake times below 500 ms for new Flex sizes and typically 5–20 seconds for legacy sizes. Let the test environment go to sleep, then run `/ask` as its first request. A health check wakes the environment too, so run it separately. Verify that Discord receives the acknowledgement within three seconds. Measure the wait for the model reply separately. Keep the app awake if its selected size cannot reliably meet the acknowledgement deadline.
 
-## 7. Run it somewhere else
-
-The bot is an ordinary long-running Node.js process. On a Node-compatible host, configure the same environment variables and run these commands:
-
-```bash
-npm install
-npm run register
-npm start
-```
-
-The host must keep the process running and be able to make outbound connections to Discord and the Gemini API. Do not put your Discord token or Gemini API key in source control.
+Set the sleep interval longer than the background reply window. The model request times out after 90 seconds, plus Discord message fetch and delivery time. Reply processing runs in the Node process after acknowledgement. A process interruption during that window can require the user to retry the command.
 
 ## Privacy and cost
 
-- This project does not include, collect, or operate with anyone else's credentials.
-- Prompts sent to a deployed bot are processed by its owner's configured Gemini account, subject to Google's terms and data practices.
-- Public `/ask` replies include a shortened copy of the question, so avoid putting sensitive information in a public command unless that visibility is intended.
-- The owner of each deployment is responsible for Gemini usage, quotas, billing, server access, and any moderation or rate limiting appropriate for their community.
-
-## File map
-
-- `src/index.js`: Discord client and Gemini call
-- `src/register-commands.js`: slash-command registration
-- `src/commands.js`: command definitions
-- `.env.example`: required configuration
-
-## Contributing
-
-Issues and pull requests are welcome. Please do not include tokens, API keys, or Discord IDs in issues, commits, or screenshots.
-
-## Official references
-
-- Google Gemini API quickstart: [ai.google.dev/gemini-api/docs/quickstart](https://ai.google.dev/gemini-api/docs/quickstart)
-- Google Search grounding: [ai.google.dev/gemini-api/docs/google-search](https://ai.google.dev/gemini-api/docs/google-search)
-- Google API key guide: [ai.google.dev/gemini-api/docs/api-key](https://ai.google.dev/gemini-api/docs/api-key)
-- Google text generation guide: [ai.google.dev/gemini-api/docs/text-generation](https://ai.google.dev/gemini-api/docs/text-generation)
-- Google JS SDK docs: [googleapis.github.io/js-genai](https://googleapis.github.io/js-genai/)
-- Discord getting started guide: [docs.discord.com/developers/quick-start/getting-started](https://docs.discord.com/developers/quick-start/getting-started)
-- Discord application commands: [docs.discord.com/developers/interactions/application-commands](https://docs.discord.com/developers/interactions/application-commands)
-- Discord gateway intents: [docs.discord.com/developers/events/gateway](https://docs.discord.com/developers/events/gateway)
+The bot submits the question, and the selected Discord message context when requested, to OpenAI with response storage disabled via `store: false`. Discord attachment URLs are included as text. Requests with search enabled can use OpenAI's hosted web search. Keep credentials and real Discord identifiers out of source control.
