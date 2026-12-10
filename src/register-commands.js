@@ -1,16 +1,7 @@
 import "dotenv/config";
 import { REST, Routes } from "discord.js";
 import { commands } from "./commands.js";
-
-function requiredEnv(name) {
-  const value = process.env[name]?.trim();
-
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-
-  return value;
-}
+import { requiredEnv } from "./config.js";
 
 async function main() {
   const token = requiredEnv("DISCORD_TOKEN");

@@ -10,7 +10,7 @@ export const commandBuilders = [
     .setDescription("Check whether the bot is online."),
   new SlashCommandBuilder()
     .setName("ask")
-    .setDescription("Ask Gemini a question.")
+    .setDescription("Ask the AI a question.")
     .addStringOption((option) =>
       option
         .setName("prompt")
@@ -20,7 +20,7 @@ export const commandBuilders = [
     .addBooleanOption((option) =>
       option
         .setName("search")
-        .setDescription("Use Google Search grounding for fresher web-backed answers."),
+        .setDescription("Let the AI search the web for this answer."),
     ),
   new ContextMenuCommandBuilder()
     .setName("Ask About Message")

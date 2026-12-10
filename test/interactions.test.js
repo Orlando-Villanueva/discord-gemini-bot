@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { once } from "node:events";
+import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { createInteractionServer } from "../src/server.js";
+
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+const config = {
+  applicationId: "100000000000000001",
+  channelId: "100000000000000002",
+  publicKey: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+  discordToken: "example-discord-token",
+  openai: {
+    apiKey: "example-openai-key",
+    model: "gpt-6-luna",
+    maxOutputTokens: 4096,
+    reasoningEffort: "medium",
+    systemInstruction: "Test instructions",
+  },
+};
+const guildId = "100000000000000003";
+const userId = "100000000000000004";
+const messageId = "100000000000000005";
+const message = { content: "Test *message*", author: { global_name: "Author" }, attachments: [] };
+const base = {
+  id: "100000000000000006",
+  application_id: config.applicationId,
+  guild_id: guildId,
+  channel: { id: config.channelId },
+  member: { user: { id: userId } },
+  token: "example-interaction-token",
+};
+const ask = { type: 2, data: { name: "ask", type: 1, options: [{ name: "prompt", value: "Test question" }] } };
+const messageCommand = {
+  type: 2,
+  data: {
+    name: "Ask About Message",
+    type: 3,
+    target_id: messageId,
+    resolved: { messages: { [messageId]: message } },
+  },
+};
+
+function signedRequest(url, interaction, { tamper = false, timestamp = Math.floor(Date.now() / 1000) } = {}) {
+  const body = JSON.stringify({ ...base, ...interaction });
+  const signature = sign(null, Buffer.from(`${timestamp}${body}`), privateKey).toString("hex");
+
+  return fetch(`${url}/interactions`, {
+    method: "POST",
+    body: tamper ? `${body} ` : body,
+    headers: { "x-signature-ed25519": signature, "x-signature-timestamp": String(timestamp) },
+    signal: AbortSignal.timeout(2500),
+  });
+}
+
+async function startServer(t, fetcher) {
+  const server = createInteractionServer(config, { fetcher });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+function modelResult(text, annotations) {
+  return Response.json({
+    status: "completed",
+    output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text, annotations }] }],
+  });
+}
+
+async function waitForCalls(calls, count) {
+  for (let attempt = 0; attempt < 100 && calls.length < count; attempt++) {
+    await delay(10);
+  }
+  assert.equal(calls.length, count);
+}
+
+test("health and signed PING work, and invalid or stale signatures are rejected", async (t) => {
+  const url = await startServer(t, () => assert.fail("Unexpected outbound request"));
+  assert.deepEqual(await (await fetch(`${url}/health`)).json(), { status: "ok" });
+  const ping = { type: 1, guild_id: undefined, member: undefined, channel: undefined };
+  assert.deepEqual(await (await signedRequest(url, ping)).json(), { type: 1 });
+  assert.equal((await signedRequest(url, ping, { tamper: true })).status, 401);
+  assert.equal((await signedRequest(url, ping, { timestamp: 1 })).status, 401);
+  assert.equal((await signedRequest(url, { ...ping, application_id: "other-app" })).status, 400);
+  assert.equal((await fetch(`${url}/interactions`, { method: "POST", body: "{}" })).status, 401);
+});
+
+test("both AI commands deny other channels and DMs before doing outbound work", async (t) => {
+  const url = await startServer(t, () => assert.fail("Unexpected outbound request"));
+  for (const command of [ask, messageCommand]) {
+    for (const location of [{ channel: { id: "elsewhere" } }, { guild_id: undefined }]) {
+      const result = await (await signedRequest(url, { ...command, ...location })).json();
+      assert.equal(result.type, 4);
+      assert.equal(result.data.flags, 64);
+      assert.match(result.data.content, /private channel/);
+    }
+  }
+  assert.equal((await (await signedRequest(url, { type: 2, data: { type: 1, name: "ping" } })).json()).data.content, "Pong!");
+});
+
+test("/ask acknowledges before model completion and deduplicates repeated signed requests", async (t) => {
+  const calls = [];
+  let resolveModel;
+  const modelPending = new Promise((resolve) => { resolveModel = resolve; });
+  const url = await startServer(t, async (endpoint, request) => {
+    calls.push({ endpoint, ...request, data: JSON.parse(request.body) });
+    return endpoint.includes("api.openai.com") ? modelPending : Response.json({});
+  });
+
+  assert.deepEqual(await (await signedRequest(url, ask)).json(), { type: 5 });
+  assert.deepEqual(await (await signedRequest(url, ask)).json(), { type: 5 });
+  await waitForCalls(calls, 1);
+  const [model] = calls;
+  assert.equal(model.endpoint, "https://api.openai.com/v1/responses");
+  assert.equal(model.data.model, "gpt-6-luna");
+  assert.equal(model.data.store, false);
+  assert.equal(model.data.tools, undefined);
+  assert.match(model.data.input, /Test question/);
+
+  resolveModel(modelResult("SUBJECT: Example topic\nHello @everyone."));
+  await waitForCalls(calls, 2);
+  assert.equal(calls[1].method, "PATCH");
+  assert.match(calls[1].endpoint, /messages\/@original$/);
+  assert.deepEqual(calls[1].data, { content: "## Example topic\n\nHello @everyone.", allowed_mentions: { parse: [] } });
+});
+
+test("message modal works on another server instance, validates its scope, and sends private chunks", async (t) => {
+  const modalUrl = await startServer(t, () => assert.fail("Opening a modal requires no outbound request"));
+  const modal = await (await signedRequest(modalUrl, messageCommand)).json();
+  assert.equal(modal.type, 9);
+  assert.equal(modal.data.components[0].component.custom_id, "instruction");
+
+  const calls = [];
+  const url = await startServer(t, async (endpoint, request) => {
+    calls.push({ endpoint, ...request, data: request.body && JSON.parse(request.body) });
+    if (endpoint.includes("api.openai.com")) {
+      const answer = "SUBJECT: Message summary\nIntro.";
+      return modelResult(`${answer}\n\n${"😂".repeat(1300)}`, [{
+        type: "url_citation", end_index: answer.length, url: "https://example.com/source",
+      }]);
+    }
+    return Response.json(endpoint.includes("/channels/") ? message : {});
+  });
+  const submission = {
+    type: 5,
+    data: {
+      custom_id: modal.data.custom_id,
+      components: [
+        { type: 18, component: { custom_id: "instruction", value: "Summarize" } },
+        { type: 18, component: { custom_id: "search", value: "YES" } },
+      ],
+    },
+  };
+
+  const otherUser = await (await signedRequest(url, { ...submission, member: { user: { id: "different-user" } } })).json();
+  assert.match(otherUser.data.content, /expired/);
+  const otherChannel = await (await signedRequest(url, { ...submission, channel: { id: "elsewhere" } })).json();
+  assert.match(otherChannel.data.content, /private channel/);
+  assert.deepEqual(await (await signedRequest(url, submission)).json(), { type: 5, data: { flags: 64 } });
+
+  await waitForCalls(calls, 5);
+  const [fetchedMessage, model, original, ...followups] = calls;
+  assert.match(fetchedMessage.endpoint, new RegExp(`/channels/${config.channelId}/messages/${messageId}$`));
+  assert.equal(fetchedMessage.headers.authorization, "Bot example-discord-token");
+  assert.deepEqual(model.data.tools, [{ type: "web_search" }]);
+  assert.match(model.data.input, /Test \*message\*/);
+  assert.match(original.data.content, /## Message summary\n\*\*About:\*\*/);
+  assert.match(original.data.content, /\[source\]\(https:\/\/example.com\/source\)/);
+  for (const followup of followups) {
+    assert.equal(followup.method, "POST");
+    assert.equal(followup.data.flags, 64);
+  }
+  for (const { data } of [original, ...followups]) {
+    assert.ok(data.content.length <= 1900);
+    assert.equal(data.content, data.content.toWellFormed());
+    assert.deepEqual(data.allowed_mentions, { parse: [] });
+  }
+});
+
+test("a provider failure replaces the deferred placeholder with a concise message", async (t) => {
+  const edits = [];
+  const url = await startServer(t, async (endpoint, request) => {
+    if (endpoint.includes("api.openai.com")) {
+      return Response.json({ error: { message: "Internal provider details" } }, { status: 429 });
+    }
+    edits.push(JSON.parse(request.body));
+    return Response.json({});
+  });
+  assert.equal((await (await signedRequest(url, ask)).json()).type, 5);
+  await waitForCalls(edits, 1);
+  assert.match(edits[0].content, /The request failed/);
+  assert.doesNotMatch(edits[0].content, /Internal provider details/);
+});
