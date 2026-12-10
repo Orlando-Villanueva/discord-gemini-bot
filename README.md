@@ -2,15 +2,15 @@
 
 A Node.js Discord bot powered by the OpenAI Responses API. It verifies Discord's signed HTTP interactions and acknowledges them before asking GPT-6 Luna for a response. It can run on Laravel Cloud without a persistent Discord Gateway connection.
 
-- `/ask` posts the answer in the configured private server channel.
+- `/ask` posts the answer in the channel where you run the command.
 - **Ask About Message** opens a form. The answer and its message preview are visible only to the person who submitted it.
-- Both commands enforce the exact configured channel, including when the form is submitted. Threads have separate channel IDs.
+- Set `DISCORD_GUILD_ID` to allow AI commands across one server, including its threads. Set `DISCORD_CHANNEL_ID` as well to limit both commands to one exact channel. The same restrictions apply to form submissions.
 - Web search is opt-in per request. Use `search: true` on `/ask`, or enter `yes` in the message form.
 - `/ping` replies privately and can be used to check Discord connectivity.
 
 ## Upgrade from the Gemini bot
 
-Keep your existing Discord application ID and bot token. Add `DISCORD_PUBLIC_KEY`, `DISCORD_CHANNEL_ID`, and `OPENAI_API_KEY` to your configuration. The new version reads `OPENAI_*` settings for its model requests. Once your setup works, remove the old `GEMINI_*` entries from this bot's configuration.
+Keep your existing Discord application ID and bot token. Add `DISCORD_PUBLIC_KEY` and `OPENAI_API_KEY`, and set `DISCORD_GUILD_ID` or `DISCORD_CHANNEL_ID` to control access. The new version reads `OPENAI_*` settings for its model requests. Once your setup works, remove the old `GEMINI_*` entries from this bot's configuration.
 
 The old process received commands over the Discord Gateway. This version receives them at the **Interactions Endpoint URL** in the Discord Developer Portal. Setting that URL changes delivery for the whole Discord application. Record the previous value before a temporary test. Restore it afterward, or clear the field if the app previously used the Gateway, then verify the saved setting. [Discord interaction delivery](https://docs.discord.com/developers/interactions/receiving-and-responding#receiving-an-interaction)
 
@@ -37,8 +37,8 @@ Fill in the ignored `.env` using the test application and guild.
 | `DISCORD_TOKEN` | Bot token for registration and fetching the selected message |
 | `DISCORD_CLIENT_ID` | Discord application ID |
 | `DISCORD_PUBLIC_KEY` | Discord application's Ed25519 public key |
-| `DISCORD_CHANNEL_ID` | Exact ID of the private server channel allowed to use the AI commands |
-| `DISCORD_GUILD_ID` | Guild ID for command registration. Omit it only when intentionally registering globally. |
+| `DISCORD_GUILD_ID` | Server ID for command registration and server-wide AI access |
+| `DISCORD_CHANNEL_ID` | Optional exact channel ID. Required if no server ID is set. |
 | `OPENAI_API_KEY` | OpenAI project API key |
 | `PORT` | HTTP listen port, defaults to `3000` |
 
@@ -57,7 +57,7 @@ npm start
 2. Check `GET /health` on that address. An unsigned `POST /interactions` should return HTTP `401`.
 3. Set **Interactions Endpoint URL** to `https://<test-host>/interactions`. Discord validates it with a signed PING request. Use a separate test application by default. For an approved test on an existing app, save its endpoint value first and restore it after the test.
 4. Set `DISCORD_GUILD_ID` to the test server and run `npm run register`. Run `/ping` and `/ask` with and without search. Check that Discord shows the loading state promptly and that search replies include a clickable source.
-5. With Message Content Intent enabled, run **Ask About Message** on a test message. Check that the reply stays private. Try both AI commands in another channel and verify the bot denies them.
+5. With Message Content Intent enabled, run **Ask About Message** on a test message. Check that the reply stays private. Verify both AI commands work in a second channel when using server-wide access, and that requests from DMs and other servers are denied.
 
 ## Laravel Cloud
 

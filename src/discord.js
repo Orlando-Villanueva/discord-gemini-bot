@@ -137,7 +137,12 @@ export function routeInteraction(config, interaction) {
   }
 
   const channelId = interaction.channel_id ?? interaction.channel?.id;
-  if (!interaction.guild_id || !interaction.member?.user?.id || channelId !== config.channelId) {
+  if (!interaction.guild_id || !channelId || !interaction.member?.user?.id ||
+      (config.guildId && interaction.guild_id !== config.guildId)) {
+    return { response: messageResponse("This command is only available in the configured server.") };
+  }
+
+  if (config.channelId && channelId !== config.channelId) {
     return { response: messageResponse("This command is only available in the configured private channel.") };
   }
 

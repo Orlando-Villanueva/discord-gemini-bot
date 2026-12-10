@@ -54,8 +54,8 @@ function signedRequest(url, interaction, { tamper = false, timestamp = Math.floo
   });
 }
 
-async function startServer(t, fetcher) {
-  const server = createInteractionServer(config, { fetcher });
+async function startServer(t, fetcher, settings = config) {
+  const server = createInteractionServer(settings, { fetcher });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -94,10 +94,31 @@ test("both AI commands deny other channels and DMs before doing outbound work", 
       const result = await (await signedRequest(url, { ...command, ...location })).json();
       assert.equal(result.type, 4);
       assert.equal(result.data.flags, 64);
-      assert.match(result.data.content, /private channel/);
+      assert.match(result.data.content, /configured (?:private channel|server)/);
     }
   }
   assert.equal((await (await signedRequest(url, { type: 2, data: { type: 1, name: "ping" } })).json()).data.content, "Pong!");
+});
+
+test("server-wide access permits both commands across channels and rejects other servers", async (t) => {
+  const calls = [];
+  const url = await startServer(t, async (endpoint) => {
+    calls.push(endpoint);
+    return endpoint.includes("api.openai.com") ? modelResult("Answer") : Response.json({});
+  }, { ...config, guildId, channelId: undefined });
+  const secondChannel = { id: "100000000000000007" };
+
+  for (const command of [ask, messageCommand]) {
+    for (const deniedGuild of [undefined, "100000000000000008"]) {
+      const result = await (await signedRequest(url, { ...command, guild_id: deniedGuild })).json();
+      assert.equal(result.type, 4);
+      assert.match(result.data.content, /configured server/);
+    }
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await (await signedRequest(url, { ...messageCommand, channel: secondChannel })).json()).type, 9);
+  assert.equal((await (await signedRequest(url, { ...ask, channel: secondChannel })).json()).type, 5);
+  await waitForCalls(calls, 2);
 });
 
 test("/ask acknowledges before model completion and deduplicates repeated signed requests", async (t) => {

@@ -52,8 +52,12 @@ function integerEnv(name, fallback, min, max) {
   return number;
 }
 
-function snowflakeEnv(name) {
-  const value = requiredEnv(name);
+function snowflakeEnv(name, optional = false) {
+  const value = optional ? process.env[name]?.trim() : requiredEnv(name);
+
+  if (!value) {
+    return undefined;
+  }
 
   if (!/^\d{17,20}$/.test(value)) {
     throw new Error(`${name} must be a Discord ID.`);
@@ -78,9 +82,16 @@ export function loadConfig() {
     process.env.SYSTEM_INSTRUCTION?.trim() ||
     "You are a helpful Discord assistant. Keep answers concise, clear, and friendly.";
 
+  const guildId = snowflakeEnv("DISCORD_GUILD_ID", true);
+  const channelId = snowflakeEnv("DISCORD_CHANNEL_ID", true);
+  if (!guildId && !channelId) {
+    throw new Error("Set DISCORD_GUILD_ID or DISCORD_CHANNEL_ID to restrict AI commands.");
+  }
+
   return {
     applicationId: snowflakeEnv("DISCORD_CLIENT_ID"),
-    channelId: snowflakeEnv("DISCORD_CHANNEL_ID"),
+    guildId,
+    channelId,
     publicKey,
     discordToken: requiredEnv("DISCORD_TOKEN"),
     port: integerEnv("PORT", 3000, 1, 65535),
