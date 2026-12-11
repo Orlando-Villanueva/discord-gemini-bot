@@ -3,6 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { MessageFlags } from "discord.js";
 import { createInteractionServer } from "../src/server.js";
 import { createFollowUpHistory, followUpUnavailable } from "../src/follow-up.js";
 
@@ -147,6 +148,7 @@ test("/ask acknowledges before model completion and deduplicates repeated signed
   assert.match(calls[1].endpoint, /messages\/@original$/);
   assert.equal(calls[1].data.content, "Hello @everyone.");
   assert.deepEqual(calls[1].data.allowed_mentions, { parse: [] });
+  assert.equal(calls[1].data.flags, MessageFlags.SuppressEmbeds);
   assert.equal(calls[1].data.components[0].components[0].label, "Follow up");
 });
 
@@ -251,7 +253,7 @@ test("message modal works on another server instance, validates its scope, and s
   assert.match([original, ...followups].map(({ data }) => data.content).join("\n"), /\[Example reference\]\(https:\/\/example.com\/source\)/);
   for (const followup of followups) {
     assert.equal(followup.method, "POST");
-    assert.equal(followup.data.flags, 64);
+    assert.equal(followup.data.flags, MessageFlags.SuppressEmbeds | MessageFlags.Ephemeral);
   }
   for (const { data } of [original, ...followups]) {
     assert.ok(data.content.length <= 1900);

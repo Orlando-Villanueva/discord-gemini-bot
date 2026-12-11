@@ -307,7 +307,7 @@ export async function completeInteraction(config, interaction, job, fetcher, his
   const webhook = `/webhooks/${config.applicationId}/${encodeURIComponent(interaction.token)}`;
   const editResponse = (content, components) => discordRequest(fetcher, `${webhook}/messages/@original`, {
     method: "PATCH",
-    data: { content, components, allowed_mentions: ALLOWED_MENTIONS },
+    data: { content, components, flags: MessageFlags.SuppressEmbeds, allowed_mentions: ALLOWED_MENTIONS },
   });
 
   let context;
@@ -361,7 +361,7 @@ export async function completeInteraction(config, interaction, job, fetcher, his
       data: {
         content,
         allowed_mentions: ALLOWED_MENTIONS,
-        ...(job.isPrivate ? { flags: MessageFlags.Ephemeral } : {}),
+        flags: MessageFlags.SuppressEmbeds | (job.isPrivate ? MessageFlags.Ephemeral : 0),
       },
     });
   }
