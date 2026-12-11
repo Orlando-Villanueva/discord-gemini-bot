@@ -1,6 +1,18 @@
 const MARKDOWN_LINK = /\[([^\]\n]+)\]\(<?(https?:\/\/(?:[^\s<>()]+|\([^\s<>()]*\))+)>?\)/gi;
 const BARE_CITATION = /[ \t]*\(\[([^\]\n]+)\]\(<?(https?:\/\/(?:[^\s<>()]+|\([^\s<>()]*\))+)>?\)\)/gi;
 
+const LIST_CITATION = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)\*\*([^*\[\]\n]+)\*\*([ \t]*(?:[—–:-])[ \t]*[^\n]*?)[ \t]+\(\[[^\]\n]+\]\(<?(https?:\/\/(?:[^\s<>()]+|\([^\s<>()]*\))+)>?\)\)([.!?]?)[ \t]*$/gim;
+
+function linkListItemTitles(text) {
+  return text.replace(LIST_CITATION, (match, marker, title, body, url, punctuation) => {
+    if (!URL.canParse(url) || body.includes("](")) {
+      return match;
+    }
+    const destination = url.replace(/\(/g, "%28").replace(/\)/g, "%29");
+    return `${marker}**[${title}](${destination})**${body}${punctuation}`;
+  });
+}
+
 function pageKey(destination) {
   const url = new URL(destination);
   url.hash = "";
@@ -36,7 +48,7 @@ export function formatCitations(parts) {
     }
   }
 
-  const text = parts.map((part) => part.text.replace(BARE_CITATION, (match, label, url) => {
+  const text = parts.map((part) => linkListItemTitles(part.text).replace(BARE_CITATION, (match, label, url) => {
     if (!URL.canParse(url) || label.toLowerCase().replace(/^www\./, "") !== new URL(url).hostname.replace(/^www\./, "")) {
       return match;
     }

@@ -8,7 +8,7 @@ const SUBJECT_FORMAT_INSTRUCTION = [
 ].join("\n");
 
 const SEARCH_CITATION_INSTRUCTION =
-  "When citing a web source, make a descriptive phrase in the sentence a Markdown link to the exact page. For example: ‘In its [Laravel Go announcement](URL), Laravel describes the framework as…’ Link each source page once per answer, even if it supports several sentences. Avoid domain-only labels, standalone parenthetical links, and repeated links.";
+  "When citing a web source, make a descriptive phrase in the sentence a Markdown link to the exact page. For example: ‘In its [Laravel Go announcement](URL), Laravel describes the framework as…’ In lists with a named item, link the item name itself: - **[Laravel Go](URL)** — Description. Do not append the same link at the end of the bullet. Link each source page once per answer, even if it supports several sentences. Avoid domain-only labels, standalone parenthetical links, and repeated links.";
 
 export async function generateModelReply(config, prompt, useSearch, fetcher = fetch, history = []) {
   const response = await fetcher("https://api.openai.com/v1/responses", {

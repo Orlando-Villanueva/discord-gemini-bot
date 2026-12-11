@@ -24,3 +24,14 @@ test("keeps the first inline link and preserves distinct pages on the same domai
     `${first}\nSee the announcement and the [installation guide](https://laravel.com/docs/install).`,
   );
 });
+
+test("moves a release citation onto the bold item name", () => {
+  const text = [
+    `- **Laravel Go (beta)** — Adds routing and authentication. ([Laravel Go announcement](${page}))`,
+    "2. **Laravel 13** — Adds JSON:API resources. ([Release notes](https://laravel.com/php/docs/releases))",
+  ].join("\n");
+  assert.equal(formatCitations([{ text, annotations: [citation] }]), [
+    `- **[Laravel Go (beta)](${page})** — Adds routing and authentication.`,
+    "2. **[Laravel 13](https://laravel.com/php/docs/releases)** — Adds JSON:API resources.",
+  ].join("\n"));
+});
