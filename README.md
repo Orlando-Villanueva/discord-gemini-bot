@@ -72,6 +72,14 @@ Use a [current-generation Flex size](https://cloud.laravel.com/docs/compute#scal
 
 To schedule delivery, set `DISCORD_MATCHDAY_CHANNEL_ID` to a text channel inside `DISCORD_GUILD_ID`. The bot needs permission to view and send messages in that channel. Run `node src/matchday-preview.js --send` on the app instance with the UTC cron expression `0 13,14 * * *`. The script checks Toronto local time so only the invocation at 9:00 a.m. checks for a match, including across daylight saving changes.
 
+### Confirmed starting XI
+
+`npm run lineup` is a no-send check for confirmed matches within the next 90 minutes. `npm run lineup -- --at=2026-12-13T14:00:00-05:00` is a time-specific dry run. The script uses the club's first-team fixture page and Spanish lineup news article. A link must be from the official first-team news path and match the opponent and Spanish fixture date; a list must have exactly 11 distinct names and shirt numbers in Real Madrid's starters section. The club’s sitemap and known article URL patterns are discovery aids, never evidence that a lineup is confirmed.
+
+The post contains names only. Use the current official squad positions from the same first-team page's fixture fetch to sort goalkeeper, defenders, midfielders, then forwards, preserving the announcement order inside each group. Match entries by shirt number and name. If any starter cannot be mapped confidently (for example, an academy call-up), use the club's announcement order. Do not infer match-specific positions, add position labels, or call OpenAI.
+
+`npm run lineup -- --send` uses the same match-day channel as the fixture preview and requires **Read Message History**, **View Channel**, and **Send Messages**. Radar looks for its own earlier post in the fixture window and also uses a fixture-specific Discord nonce for overlapping sends. If history can't be checked it does not post. The kickoff window is enforced immediately before the send. This is a separate job; do not change the morning preview's schedule.
+
 Set the sleep interval longer than the background reply window. The model request times out after 90 seconds, plus Discord message fetch and delivery time. Reply processing runs in the Node process after acknowledgement. A process interruption during that window can require the user to retry the command.
 
 ## Privacy and cost
