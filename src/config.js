@@ -81,6 +81,9 @@ export function loadConfig() {
   const baseInstruction =
     process.env.SYSTEM_INSTRUCTION?.trim() ||
     "You are a helpful Discord assistant. Keep answers concise, clear, and friendly.";
+  const model = process.env.OPENAI_MODEL?.trim() || "gpt-6-luna";
+  const modelName = model === "gpt-6-luna" ? "GPT-6 Luna (gpt-6-luna)" : model;
+  const identity = `You are Radar, a Discord assistant powered by OpenAI model ${modelName}. If asked which model powers you, use this identity.`;
 
   const guildId = snowflakeEnv("DISCORD_GUILD_ID", true);
   const channelId = snowflakeEnv("DISCORD_CHANNEL_ID", true);
@@ -97,11 +100,11 @@ export function loadConfig() {
     port: integerEnv("PORT", 3000, 1, 65535),
     openai: {
       apiKey: requiredEnv("OPENAI_API_KEY"),
-      model: process.env.OPENAI_MODEL?.trim() || "gpt-6-luna",
+      model,
       maxOutputTokens: integerEnv("OPENAI_MAX_OUTPUT_TOKENS", 4096, 16, 128000),
       reasoningEffort,
       systemInstruction: buildSystemInstruction(
-        baseInstruction,
+        `${baseInstruction}\n\n${identity}`,
         parseEmojiStyle(process.env.DISCORD_EMOJI_STYLE),
       ),
     },
