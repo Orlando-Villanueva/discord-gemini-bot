@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   ApplicationCommandType,
+  ButtonStyle,
   ComponentType,
   InteractionResponseType,
   InteractionType,
@@ -15,6 +16,7 @@ import {
   messageHasAnalyzableContent,
 } from "./format-reply.js";
 import { generateModelReply } from "./openai.js";
+import { FOLLOW_UP_BUTTON, FOLLOW_UP_MODAL, followUpUnavailable } from "./follow-up.js";
 
 const DISCORD_API = "https://discord.com/api/v10";
 const MODAL_LIFETIME_SECONDS = 5 * 60;
@@ -35,10 +37,10 @@ function deferResponse(isPrivate) {
   };
 }
 
-function signModal(config, interaction, messageId, expiresAt) {
+function signModal(config, interaction, messageId, expiresAt, purpose = MESSAGE_MODAL_PREFIX) {
   return createHmac("sha256", config.discordToken)
     .update(JSON.stringify([
-      MESSAGE_MODAL_PREFIX,
+      purpose,
       interaction.guild_id,
       interaction.channel_id ?? interaction.channel?.id,
       interaction.member.user.id,
@@ -114,7 +116,84 @@ function modalInput(interaction, customId) {
   return "";
 }
 
-export function routeInteraction(config, interaction) {
+function routeFollowUp(config, interaction, history, channelId, isButton) {
+  const prefix = isButton ? FOLLOW_UP_BUTTON : FOLLOW_UP_MODAL;
+  const [id, expiration, signature] = interaction.data.custom_id.slice(prefix.length).split(":");
+  const expiresAt = Number(expiration);
+  const now = Math.floor(Date.now() / 1000);
+  if (!isButton && (
+    !Number.isSafeInteger(expiresAt) || expiresAt <= now ||
+    !/^[A-Za-z0-9_-]{22}$/.test(signature ?? "") ||
+    !timingSafeEqual(Buffer.from(signature), Buffer.from(signModal(config, interaction, id, expiresAt, prefix)))
+  )) {
+    return { response: messageResponse("This form has expired. Click Follow up again.") };
+  }
+
+  const parent = history.get(id, interaction.guild_id, channelId);
+  const prompt = isButton ? "" : modalInput(interaction, "instruction");
+  const unavailable = followUpUnavailable(parent, prompt);
+  if (unavailable) {
+    return { response: messageResponse(unavailable) };
+  }
+
+  if (isButton) {
+    const expires = now + MODAL_LIFETIME_SECONDS;
+    const signed = signModal(config, interaction, id, expires, FOLLOW_UP_MODAL);
+    return { response: {
+      type: InteractionResponseType.Modal,
+      data: {
+        custom_id: `${FOLLOW_UP_MODAL}${id}:${expires}:${signed}`,
+        title: "Follow up",
+        components: [
+          {
+            type: ComponentType.Label,
+            label: "What would you like to ask next?",
+            component: {
+              type: ComponentType.TextInput,
+              custom_id: "instruction",
+              style: TextInputStyle.Paragraph,
+              required: true,
+              max_length: 4000,
+            },
+          },
+          {
+            type: ComponentType.Label,
+            label: "Use web search? (yes/no)",
+            component: {
+              type: ComponentType.TextInput,
+              custom_id: "search",
+              style: TextInputStyle.Short,
+              value: parent.useSearch ? "yes" : "no",
+              max_length: 3,
+              required: true,
+            },
+          },
+        ],
+      },
+    } };
+  }
+
+  const search = modalInput(interaction, "search").toLowerCase();
+  if (!prompt || !["yes", "no"].includes(search)) {
+    return { response: messageResponse("Enter a follow-up question and set web search to yes or no.") };
+  }
+
+  return { response: deferResponse(false), job: { prompt, useSearch: search === "yes", channelId, parent } };
+}
+
+function followUpComponents(id) {
+  return [{
+    type: ComponentType.ActionRow,
+    components: [{
+      type: ComponentType.Button,
+      style: ButtonStyle.Secondary,
+      label: "Follow up",
+      custom_id: `${FOLLOW_UP_BUTTON}${id}`,
+    }],
+  }];
+}
+
+export function routeInteraction(config, interaction, history) {
   const { type, data } = interaction;
 
   if (type === InteractionType.Ping) {
@@ -132,7 +211,9 @@ export function routeInteraction(config, interaction) {
     isCommand && data?.type === ApplicationCommandType.Message && data.name === "Ask About Message";
   const isMessageModal =
     type === InteractionType.ModalSubmit && data?.custom_id?.startsWith(MESSAGE_MODAL_PREFIX);
-  if (!isAsk && !isMessageCommand && !isMessageModal) {
+  const isFollowUpButton = type === InteractionType.MessageComponent && data?.custom_id?.startsWith(FOLLOW_UP_BUTTON);
+  const isFollowUpModal = type === InteractionType.ModalSubmit && data?.custom_id?.startsWith(FOLLOW_UP_MODAL);
+  if (!isAsk && !isMessageCommand && !isMessageModal && !isFollowUpButton && !isFollowUpModal) {
     return { response: messageResponse("This interaction is no longer available.") };
   }
 
@@ -146,11 +227,15 @@ export function routeInteraction(config, interaction) {
     return { response: messageResponse("This command is only available in the configured private channel.") };
   }
 
+  if (isFollowUpButton || isFollowUpModal) {
+    return routeFollowUp(config, interaction, history, channelId, isFollowUpButton);
+  }
+
   if (isAsk) {
     const prompt = data.options?.find((option) => option.name === "prompt")?.value?.trim();
     const useSearch = data.options?.find((option) => option.name === "search")?.value === true;
     return prompt
-      ? { response: deferResponse(false), job: { prompt, useSearch, isPrivate: false } }
+      ? { response: deferResponse(false), job: { prompt, useSearch, channelId } }
       : { response: messageResponse("Enter a question to ask.") };
   }
 
@@ -218,11 +303,11 @@ function buildMessagePrompt(message, messageUrl, instruction) {
   ].join("\n");
 }
 
-export async function completeInteraction(config, interaction, job, fetcher) {
+export async function completeInteraction(config, interaction, job, fetcher, history) {
   const webhook = `/webhooks/${config.applicationId}/${encodeURIComponent(interaction.token)}`;
-  const editResponse = (content) => discordRequest(fetcher, `${webhook}/messages/@original`, {
+  const editResponse = (content, components) => discordRequest(fetcher, `${webhook}/messages/@original`, {
     method: "PATCH",
-    data: { content, allowed_mentions: ALLOWED_MENTIONS },
+    data: { content, components, allowed_mentions: ALLOWED_MENTIONS },
   });
 
   let context;
@@ -244,7 +329,7 @@ export async function completeInteraction(config, interaction, job, fetcher) {
       prompt = buildMessagePrompt(message, messageUrl, job.instruction);
     }
 
-    reply = await generateModelReply(config.openai, prompt, job.useSearch, fetcher);
+    reply = await generateModelReply(config.openai, prompt, job.useSearch, fetcher, job.parent?.messages);
     const heading = formatReplyHeading(job.instruction ?? prompt, reply.subject, reply.text);
     context = [heading, message && formatMessageReplyContext(message)].filter(Boolean).join("\n");
   } catch (error) {
@@ -259,7 +344,16 @@ export async function completeInteraction(config, interaction, job, fetcher) {
 
   const prefix = context ? `${context}\n\n` : "";
   const chunks = chunkForDiscord(reply.text, 1900 - prefix.length);
-  await editResponse(`${prefix}${chunks[0]}`);
+  const components = job.isPrivate ? undefined : followUpComponents(interaction.id);
+  if (components) {
+    history.save(interaction.id, interaction.guild_id, job.channelId, job.parent, job.prompt, reply.text, job.useSearch);
+  }
+  try {
+    await editResponse(`${prefix}${chunks[0]}`, components);
+  } catch (error) {
+    history.remove(interaction.id);
+    throw error;
+  }
 
   for (const content of chunks.slice(1)) {
     await discordRequest(fetcher, webhook, {

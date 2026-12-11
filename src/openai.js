@@ -24,7 +24,7 @@ function insertCitations(text, annotations = []) {
   return text;
 }
 
-export async function generateModelReply(config, prompt, useSearch, fetcher = fetch) {
+export async function generateModelReply(config, prompt, useSearch, fetcher = fetch, history = []) {
   const response = await fetcher("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
@@ -33,8 +33,8 @@ export async function generateModelReply(config, prompt, useSearch, fetcher = fe
     },
     body: JSON.stringify({
       model: config.model,
-      instructions: config.systemInstruction,
-      input: `${prompt}\n\n${SUBJECT_FORMAT_INSTRUCTION}`,
+      instructions: `${config.systemInstruction}\n\n${SUBJECT_FORMAT_INSTRUCTION}`,
+      input: history.length ? [...history, { role: "user", content: prompt }] : prompt,
       max_output_tokens: config.maxOutputTokens,
       reasoning: { effort: config.reasoningEffort },
       store: false,

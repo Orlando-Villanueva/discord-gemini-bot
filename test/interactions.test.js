@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInteractionServer } from "../src/server.js";
+import { createFollowUpHistory, followUpUnavailable } from "../src/follow-up.js";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const config = {
@@ -144,7 +145,66 @@ test("/ask acknowledges before model completion and deduplicates repeated signed
   await waitForCalls(calls, 2);
   assert.equal(calls[1].method, "PATCH");
   assert.match(calls[1].endpoint, /messages\/@original$/);
-  assert.deepEqual(calls[1].data, { content: "Hello @everyone.", allowed_mentions: { parse: [] } });
+  assert.equal(calls[1].data.content, "Hello @everyone.");
+  assert.deepEqual(calls[1].data.allowed_mentions, { parse: [] });
+  assert.equal(calls[1].data.components[0].components[0].label, "Follow up");
+});
+
+test("follow-ups share the selected branch, inherit search, and reject missing history", async (t) => {
+  const calls = [];
+  const url = await startServer(t, async (endpoint, request) => {
+    calls.push(JSON.parse(request.body));
+    return endpoint.includes("api.openai.com") ? modelResult("Answer " + calls.length) : Response.json({});
+  });
+  const root = { ...ask, data: { ...ask.data, options: [...ask.data.options, { name: "search", value: true }] } };
+  assert.equal((await (await signedRequest(url, root)).json()).type, 5);
+  await waitForCalls(calls, 2);
+  const button = calls[1].components[0].components[0];
+  const anotherMember = { user: { id: "100000000000000009" } };
+  const click = { type: 3, member: anotherMember, data: { custom_id: button.custom_id } };
+
+  for (const [index, question] of ["First branch", "Second branch"].entries()) {
+    const modal = await (await signedRequest(url, click)).json();
+    assert.equal(modal.type, 9);
+    assert.equal(modal.data.components[1].component.value, "yes");
+    const submitted = {
+      id: "10000000000000001" + index,
+      type: 5,
+      member: anotherMember,
+      data: { custom_id: modal.data.custom_id, components: [
+        { component: { custom_id: "instruction", value: question } },
+        { component: { custom_id: "search", value: index === 0 ? "yes" : "no" } },
+      ] },
+    };
+    assert.equal((await (await signedRequest(url, submitted)).json()).type, 5);
+    await waitForCalls(calls, 4 + index * 2);
+    const model = calls[2 + index * 2];
+    assert.deepEqual(model.input, [
+      { role: "user", content: "Test question" },
+      { role: "assistant", content: "Answer 1" },
+      { role: "user", content: question },
+    ]);
+    assert.deepEqual(model.tools, index === 0 ? [{ type: "web_search" }] : undefined);
+    assert.ok(calls[3 + index * 2].components[0].components[0].custom_id);
+  }
+
+  const freshInstance = await startServer(t, () => assert.fail("Expired buttons must not call OpenAI"));
+  const expired = await (await signedRequest(freshInstance, click)).json();
+  assert.equal(expired.data.flags, 64);
+  assert.match(expired.data.content, /expired.*\/ask/);
+});
+
+test("a branch stops at eight follow-ups or the text size limit", () => {
+  const history = createFollowUpHistory();
+  let parent;
+  for (let index = 0; index < 9; index++) {
+    if (parent) assert.equal(followUpUnavailable(parent), "");
+    history.save(String(index), guildId, config.channelId, parent, "Question", "Answer", false);
+    parent = history.get(String(index), guildId, config.channelId);
+  }
+  assert.match(followUpUnavailable(parent), /context limit/);
+  history.save("large", guildId, config.channelId, undefined, "Question", "é".repeat(8_000), false);
+  assert.match(followUpUnavailable(history.get("large", guildId, config.channelId)), /context limit/);
 });
 
 test("message modal works on another server instance, validates its scope, and sends private chunks", async (t) => {

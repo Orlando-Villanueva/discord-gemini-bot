@@ -1,6 +1,7 @@
 import { createPublicKey, verify } from "node:crypto";
 import { createServer } from "node:http";
 import { completeInteraction, routeInteraction } from "./discord.js";
+import { createFollowUpHistory } from "./follow-up.js";
 
 const MAX_BODY_SIZE = 1024 * 1024;
 const SIGNATURE_LIFETIME_SECONDS = 5 * 60;
@@ -33,6 +34,7 @@ export function createInteractionServer(config, { fetcher = fetch } = {}) {
     type: "spki",
   });
   const recentJobs = new Map();
+  const history = createFollowUpHistory();
 
   async function handleRequest(req, res) {
     const path = req.url?.split("?", 1)[0];
@@ -71,7 +73,7 @@ export function createInteractionServer(config, { fetcher = fetch } = {}) {
       return respond(res, 400, { error: "Invalid interaction." });
     }
 
-    const { response, job } = routeInteraction(config, interaction);
+    const { response, job } = routeInteraction(config, interaction, history);
     if (job && (!/^\d{17,20}$/.test(interaction.id) || !interaction.token)) {
       return respond(res, 400, { error: "Invalid interaction." });
     }
@@ -87,7 +89,7 @@ export function createInteractionServer(config, { fetcher = fetch } = {}) {
         }
       });
       res.once("finish", () => {
-        completeInteraction(config, interaction, job, fetcher).catch((error) => {
+        completeInteraction(config, interaction, job, fetcher, history).catch((error) => {
           console.error("Could not deliver interaction reply:", error.message);
         });
       });

@@ -2,7 +2,8 @@
 
 A Node.js Discord bot powered by the OpenAI Responses API. It verifies Discord's signed HTTP interactions and acknowledges them before asking GPT-6 Luna for a response. It can run on Laravel Cloud without a persistent Discord Gateway connection.
 
-- `/ask` posts the answer in the channel where you run the command.
+- `/ask` posts the answer in the channel where you run the command. Anyone who can see it can use **Follow up** to continue from that answer in the same channel. Each follow-up inherits the selected answer’s web search setting, which you can change in the form.
+- Follow-ups use temporary memory for the original exchange and up to eight follow-ups per branch, with a 16 KB context limit. A button can expire after 30 minutes or sooner if the process restarts or the in-memory history fills up. Radar suggests starting a new `/ask` when the context expires or the branch reaches its limit.
 - **Ask About Message** opens a form. The answer and its message preview are visible only to the person who submitted it.
 - Set `DISCORD_GUILD_ID` to allow AI commands across one server, including its threads. Set `DISCORD_CHANNEL_ID` as well to limit both commands to one exact channel. The same restrictions apply to form submissions.
 - Web search is opt-in per request. Use `search: true` on `/ask`, or enter `yes` in the message form.
