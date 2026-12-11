@@ -66,6 +66,12 @@ Connect the Git repository to a [Node.js environment](https://cloud.laravel.com/
 
 Use a [current-generation Flex size](https://cloud.laravel.com/docs/compute#scale-to-zero) for hibernation. Laravel Cloud documents wake times below 500 ms for new Flex sizes and typically 5–20 seconds for legacy sizes. Let the test environment go to sleep, then run `/ask` as its first request. A health check wakes the environment too, so run it separately. Verify that Discord receives the acknowledgement within three seconds. Measure the wait for the model reply separately. Keep the app awake if its selected size cannot reliably meet the acknowledgement deadline.
 
+## Real Madrid match-day preview
+
+`npm run matchday` prints a draft from the official men's first-team schedule. Use `npm run matchday -- --at=2026-12-13T09:00:00-05:00` to check a specific match morning without sending anything. The command skips unconfirmed fixtures and fixtures that have already started.
+
+To schedule delivery, set `DISCORD_MATCHDAY_CHANNEL_ID` to a text channel inside `DISCORD_GUILD_ID`. The bot needs permission to view and send messages in that channel. Run `node src/matchday-preview.js --send` on the app instance with the UTC cron expression `0 13,14 * * *`. The script checks Toronto local time so only the invocation at 9:00 a.m. checks for a match, including across daylight saving changes.
+
 Set the sleep interval longer than the background reply window. The model request times out after 90 seconds, plus Discord message fetch and delivery time. Reply processing runs in the Node process after acknowledgement. A process interruption during that window can require the user to retry the command.
 
 ## Privacy and cost

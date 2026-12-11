@@ -11,6 +11,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "register": "node src/register-commands.js",
+    "matchday": "node src/matchday-preview.js",
     "test": "node --test"
   },
   "dependencies": {
