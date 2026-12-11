@@ -1,3 +1,4 @@
+import { formatCitations } from "./citations.js";
 import { parseModelReply } from "./format-reply.js";
 
 const SUBJECT_FORMAT_INSTRUCTION = [
@@ -6,23 +7,8 @@ const SUBJECT_FORMAT_INSTRUCTION = [
   "Then output the answer directly, without an Answer label or a repeated question.",
 ].join("\n");
 
-function insertCitations(text, annotations = []) {
-  const citations = annotations
-    .filter((annotation) => annotation.type === "url_citation")
-    .sort((first, second) => second.end_index - first.end_index);
-
-  // Citation offsets refer to the original text, so insert from right to left.
-  for (const { url, end_index: end } of citations) {
-    if (!/^https?:\/\//i.test(url) || /[\s<>]/.test(url) || text.includes(url)) {
-      continue;
-    }
-
-    const destination = url.replace(/\(/g, "%28").replace(/\)/g, "%29");
-    text = `${text.slice(0, end)} [source](${destination})${text.slice(end)}`;
-  }
-
-  return text;
-}
+const SEARCH_CITATION_INSTRUCTION =
+  "When citing a web source, make a descriptive phrase in the sentence a Markdown link to the exact page. For example: ‘In its [Laravel Go announcement](URL), Laravel describes the framework as…’ Link each source page once per answer, even if it supports several sentences. Avoid domain-only labels, standalone parenthetical links, and repeated links.";
 
 export async function generateModelReply(config, prompt, useSearch, fetcher = fetch, history = []) {
   const response = await fetcher("https://api.openai.com/v1/responses", {
@@ -33,7 +19,8 @@ export async function generateModelReply(config, prompt, useSearch, fetcher = fe
     },
     body: JSON.stringify({
       model: config.model,
-      instructions: `${config.systemInstruction}\n\n${SUBJECT_FORMAT_INSTRUCTION}`,
+      instructions: [config.systemInstruction, SUBJECT_FORMAT_INSTRUCTION, useSearch && SEARCH_CITATION_INSTRUCTION]
+        .filter(Boolean).join("\n\n"),
       input: history.length ? [...history, { role: "user", content: prompt }] : prompt,
       max_output_tokens: config.maxOutputTokens,
       reasoning: { effort: config.reasoningEffort },
@@ -55,11 +42,7 @@ export async function generateModelReply(config, prompt, useSearch, fetcher = fe
   const parts = (result.output ?? [])
     .filter((item) => item.type === "message" && item.role === "assistant")
     .flatMap((item) => item.content ?? []);
-  const output = parts
-    .filter((part) => part.type === "output_text")
-    .map((part) => insertCitations(part.text, part.annotations))
-    .join("\n")
-    .trim();
+  const output = formatCitations(parts.filter((part) => part.type === "output_text"));
   const reply = parseModelReply(output);
 
   if (result.status === "incomplete" && result.incomplete_details?.reason === "max_output_tokens") {

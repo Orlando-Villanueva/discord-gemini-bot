@@ -219,7 +219,7 @@ test("message modal works on another server instance, validates its scope, and s
     if (endpoint.includes("api.openai.com")) {
       const answer = "SUBJECT: Message summary\nIntro.";
       return modelResult(`${answer}\n\n${"😂".repeat(1300)}`, [{
-        type: "url_citation", end_index: answer.length, url: "https://example.com/source",
+        type: "url_citation", end_index: answer.length, title: "Example reference", url: "https://example.com/source",
       }]);
     }
     return Response.json(endpoint.includes("/channels/") ? message : {});
@@ -241,14 +241,14 @@ test("message modal works on another server instance, validates its scope, and s
   assert.match(otherChannel.data.content, /private channel/);
   assert.deepEqual(await (await signedRequest(url, submission)).json(), { type: 5, data: { flags: 64 } });
 
-  await waitForCalls(calls, 5);
+  await waitForCalls(calls, 6);
   const [fetchedMessage, model, original, ...followups] = calls;
   assert.match(fetchedMessage.endpoint, new RegExp(`/channels/${config.channelId}/messages/${messageId}$`));
   assert.equal(fetchedMessage.headers.authorization, "Bot example-discord-token");
   assert.deepEqual(model.data.tools, [{ type: "web_search" }]);
   assert.match(model.data.input, /Test \*message\*/);
   assert.match(original.data.content, /## Message summary\n\*\*About:\*\*/);
-  assert.match(original.data.content, /\[source\]\(https:\/\/example.com\/source\)/);
+  assert.match([original, ...followups].map(({ data }) => data.content).join("\n"), /\[Example reference\]\(https:\/\/example.com\/source\)/);
   for (const followup of followups) {
     assert.equal(followup.method, "POST");
     assert.equal(followup.data.flags, 64);
