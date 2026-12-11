@@ -144,7 +144,7 @@ test("/ask acknowledges before model completion and deduplicates repeated signed
   await waitForCalls(calls, 2);
   assert.equal(calls[1].method, "PATCH");
   assert.match(calls[1].endpoint, /messages\/@original$/);
-  assert.deepEqual(calls[1].data, { content: "## Example topic\n\nHello @everyone.", allowed_mentions: { parse: [] } });
+  assert.deepEqual(calls[1].data, { content: "Hello @everyone.", allowed_mentions: { parse: [] } });
 });
 
 test("message modal works on another server instance, validates its scope, and sends private chunks", async (t) => {

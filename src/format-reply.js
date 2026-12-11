@@ -154,7 +154,11 @@ export function messageHasAnalyzableContent(message) {
   return Boolean(message.content?.trim()) || (message.attachments?.length ?? 0) > 0;
 }
 
-export function formatQuestionContext(prompt, subject) {
+export function formatReplyHeading(prompt, subject, text) {
+  if (text.length < 500) {
+    return "";
+  }
+
   const heading =
     cleanSubject(subject) ||
     compactText(prompt, QUESTION_PREVIEW_MAX_LENGTH) ||
@@ -163,11 +167,7 @@ export function formatQuestionContext(prompt, subject) {
   return `## ${escapeDiscordText(heading)}`;
 }
 
-export function formatMessageReplyContext(message, instruction, subject) {
-  const heading =
-    cleanSubject(subject) ||
-    compactText(instruction, QUESTION_PREVIEW_MAX_LENGTH) ||
-    "[No subject provided]";
+export function formatMessageReplyContext(message) {
   const messagePreview = compactText(
     message.content,
     MESSAGE_PREVIEW_MAX_LENGTH,
@@ -182,8 +182,5 @@ export function formatMessageReplyContext(message, instruction, subject) {
       }`
     : `${getMessageAuthorName(message)} — [${attachmentLabel}]`;
 
-  return [
-    `## ${escapeDiscordText(heading)}`,
-    `**About:** ${escapeDiscordText(about)}`,
-  ].join("\n");
+  return `**About:** ${escapeDiscordText(about)}`;
 }

@@ -11,7 +11,7 @@ import {
   chunkForDiscord,
   formatMessageContext,
   formatMessageReplyContext,
-  formatQuestionContext,
+  formatReplyHeading,
   messageHasAnalyzableContent,
 } from "./format-reply.js";
 import { generateModelReply } from "./openai.js";
@@ -245,9 +245,8 @@ export async function completeInteraction(config, interaction, job, fetcher) {
     }
 
     reply = await generateModelReply(config.openai, prompt, job.useSearch, fetcher);
-    context = message
-      ? formatMessageReplyContext(message, job.instruction, reply.subject)
-      : formatQuestionContext(prompt, reply.subject);
+    const heading = formatReplyHeading(job.instruction ?? prompt, reply.subject, reply.text);
+    context = [heading, message && formatMessageReplyContext(message)].filter(Boolean).join("\n");
   } catch (error) {
     console.error("Could not prepare interaction reply:", error.message);
     let content = "The request failed. Try again in a moment.";
@@ -258,7 +257,7 @@ export async function completeInteraction(config, interaction, job, fetcher) {
     return;
   }
 
-  const prefix = `${context}\n\n`;
+  const prefix = context ? `${context}\n\n` : "";
   const chunks = chunkForDiscord(reply.text, 1900 - prefix.length);
   await editResponse(`${prefix}${chunks[0]}`);
 
