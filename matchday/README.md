@@ -1,0 +1,64 @@
+# Automatic matchday clock
+
+This candidate builds from 18d9e31 and adapts the two-source checks and one-shot permits from 3ac9eb5. Do not apply both patches. The existing preview, Discord interaction URL and slash commands stay in place. No new Laravel scheduled command.
+
+## Operation
+
+A single SQLite Durable Object schedules its first discovery two seconds after arming, then at 08:00 UTC on subsequent UTC days. The next alarm is written before network I/O. A daily refresh inside an active match window does not interrupt that match. There is no continuous worker or idle HTTP heartbeat. No discovery replay on an ambiguous timeout. A failed daily refresh can miss a game.
+
+One independent Responses request to official domains and at most one to a disjoint set of media domains look for the next confirmed men's fixture within seven days. Only the nearest matching fixture is scheduled. Both searches must agree on normalized teams in home/away order, competition, round, leg and exact UTC kickoff. Each returned URL must occur in tool metadata. A fixture row must contain both teams and the correct Madrid local time, including daylight saving. The source listing itself is model-extracted. Search metadata does not attest every field, guarantee prompt indexing, or grant republication rights. Use only brief original text with inline citations. No direct club scraping by this clock.
+
+Only La Liga, Champions League, Copa del Rey and Supercopa de España are eligible. No late admission inside 85 minutes to kickoff. Refresh replaces the pending match only on corroboration. No fallback opponent or kickoff. A detected change during match checks cancels that fixture. The next daily search may admit a new time, with existing budgets and delivery reservations retained. A late postponement or cancellation can still be missed if it is not discoverable. Close scheduling conflicts are rejected. A canonical season, competition, round, leg and ordered team pair identify a fixture independently of kickoff. Inconsistent team spellings can cause skips. One pending match suits a single first team. The retained 400-day history bounds storage.
+
+XI checks start 85, 80 and 75 minutes before kickoff, then every two minutes through T−33 and every five from T−30 through T−5. Final checks are at +105, 110, 115, 120, 125, 130, 140, 150, 160, 175 and 195 minutes. No send at or after kickoff for XI or after +200 for FT. Slots delayed by a minute expire. Each attempt needs two remaining permits but only spends one if the first lookup fails. One tool call per response, 2,100 output tokens maximum. Search fee ceilings at USD 0.01 per action are USD 0.02 per UTC date, USD 0.32 per XI and USD 0.12 per FT, plus token charges. No OpenAI or Discord credentials in Cloudflare.
+
+Eleven names and official shirt numbers are mandatory. An independent report can omit shirt numbers but must supply a confirmation label. Mismatched numbers or names fail. Final phase, score and shootout totals must agree. Scorers and post-match table data require agreement. No qualification inference from a single leg. No AI-generated text is executed. Only the configured Real Madrid text channel in the configured guild can receive a post. Verify that the channel is private before release. Discord history, nonce and permanent pre-send reservation protect against retries. A lost acknowledgement can mean a missing post. The sent field means permission spent, not proof of delivery. Do not recreate the namespace to retry.
+
+## Local validation
+
+Use npm ci and npm test. In a disposable checkout with miniflare@4.20251011.0 available, run node scripts/matchday-smoke.mjs. This runs an accelerated alarm in workerd with a localhost Node server, simulated web search and Discord, and a persisted restart. Wrangler bundle check uses npx wrangler@4.173.1 deploy --dry-run --config matchday/wrangler.jsonc. No production bridge calls for testing.
+
+## Proposed release only, pending specific approvals
+
+1. Verify main and production are still on the reviewed base, control of the intended Workers Free account, workers.dev access, and no other publisher. Leave the old one-match Worker unarmed. Never arm it as a backup. Verify that the production bot, channel, guild, View Channel, Read Message History and Send Messages permissions are correct.
+2. After authorization deploy radar-matchday-clock with its own SQLite binding and migration, no cron. It remains idle until explicitly armed. Use a dedicated random bridge secret through an approved secure path, never the OpenAI key. FILE below is an owner-only JSON file outside Git with one MATCHDAY_SECRET field. CLOCK is the exact HTTPS origin reported by the deployment. Keep secrets out of tool prompts. A connector deployment must preserve the module bundle, SQLite migration, secret binding and workers.dev route.
+
+```sh
+npx --yes wrangler@4.173.1 deploy --config matchday/wrangler.jsonc --secrets-file "$FILE"
+```
+
+3. Before releasing Node obtain approval for these exact Laravel Cloud MCP operations. Both retired pilots are date-specific. Keep preview schcmd-a36fe19a-38fd-4eff-9360-2cec11b598da unchanged. Bracketed references are runtime outputs, never literal values. Use PHP sodium_crypto_box_seal locally with the base64-decoded get_secret_public_key result and send only base64 ciphertext to create_secret. Check for existing keys first. link_secrets preserves other linked secrets.
+
+```text
+delete_scheduled_command(organization_id="org-9ef192a8-9e96-4c9e-ae05-a5b5bb118762", scheduled_command_id="schcmd-a3741f77-e232-4cc5-b486-c0c39999d7f3")
+delete_scheduled_command(organization_id="org-9ef192a8-9e96-4c9e-ae05-a5b5bb118762", scheduled_command_id="schcmd-a36ff5aa-e12e-4700-85e8-55aa987839e4")
+set_environment_variables(organization_id="org-9ef192a8-9e96-4c9e-ae05-a5b5bb118762", environment_id="env-a36c844f-9ce1-4ec5-adc2-0f4db23f6687", method="set", variables=[{key:"MATCHDAY_CLOCK",value:"<CLOCK>"}])
+create_secret(organization_id="org-9ef192a8-9e96-4c9e-ae05-a5b5bb118762", key="MATCHDAY_SECRET", key_pair_id="<key-id>", value="<sealed-base64>")
+link_secrets(organization_id="org-9ef192a8-9e96-4c9e-ae05-a5b5bb118762", environment_id="env-a36c844f-9ce1-4ec5-adc2-0f4db23f6687", secret_ids=["<new-secret-id>"])
+```
+
+4. After separate release approval apply the patch on clean main, rerun checks, commit and push once. Verify push-to-deploy succeeded for the exact hash, schedules, health, and missing-auth rejection before arming.
+
+```sh
+git apply --check "$PATCH"
+git apply "$PATCH"
+npm ci
+npm test
+git add .env.example README.md src/server.js matchday scripts/matchday-control.mjs scripts/matchday-smoke.mjs test/matchday.test.js
+git commit -m "Discover and schedule verified Real Madrid matchdays" -m "- Require two sources for fixtures and posts." -m "- Reserve search and delivery permits across restarts." -m "Co-authored-by: Codex <codex@openai.com>"
+git push origin HEAD:main
+```
+
+5. Arming begins billable discovery and permits future real posts. Repeated arm calls return existing state. Check the admitted fixture and alarm after discovery. If absent, inspect logs. Do not seed by hand.
+
+```sh
+node scripts/matchday-control.mjs arm "$CLOCK" < "$FILE"
+node scripts/matchday-control.mjs status "$CLOCK" < "$FILE"
+```
+
+Emergency stop is terminal for this namespace. Verify enabled false and alarm null. Already authorized sends may finish. Keep the record intact, no replay or restoring pilot schedules. Revert only the release commit after approval if needed. Disable the Node route by removing MATCHDAY_CLOCK and redeploying if the clock is unreachable. Any further Laravel changes require exact approval.
+
+```sh
+node scripts/matchday-control.mjs stop "$CLOCK" < "$FILE"
+node scripts/matchday-control.mjs status "$CLOCK" < "$FILE"
+```

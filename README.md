@@ -85,3 +85,7 @@ Set the sleep interval longer than the background reply window. The model reques
 ## Privacy and cost
 
 The bot submits the question, and the selected Discord message context when requested, to OpenAI with response storage disabled via `store: false`. Discord attachment URLs are included as text. Requests with search enabled can use OpenAI's hosted web search. Keep credentials and real Discord identifiers out of source control.
+
+## Automatic matchday clock
+
+The [matchday runbook](matchday/README.md) describes the optional Cloudflare alarm, the MATCHDAY_CLOCK and MATCHDAY_SECRET settings, and the approval gates. Keep the existing morning preview schedule. The clock independently discovers men's fixtures through capped OpenAI web searches and never calls the legacy club page readers.
