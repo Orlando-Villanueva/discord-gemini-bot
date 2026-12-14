@@ -1,0 +1,134 @@
+{
+  "discover_independent": {
+    "status": "completed",
+    "max_tool_calls": 1,
+    "output": [
+      {
+        "type": "web_search_call",
+        "status": "completed",
+        "action": {
+          "type": "search",
+          "sources": [
+            {
+              "type": "url",
+              "url": "https://as.com/futbol/primera/asi-despide-el-ano-el-madrid-f202612-n/"
+            }
+          ]
+        }
+      },
+      {
+        "type": "web_search_call",
+        "status": "searching",
+        "action": {
+          "type": "open_page"
+        }
+      },
+      {
+        "type": "message",
+        "status": "completed",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "{\"team\":\"Real Madrid\",\"competition\":\"Copa del Rey\",\"home\":\"Real Ávila\",\"away\":\"Real Madrid\",\"kickoffUTC\":\"2026-12-17T20:00:00Z\",\"round\":\"R32\",\"leg\":0,\"source\":\"https://as.com/futbol/primera/asi-despide-el-ano-el-madrid-f202612-n/\",\"title\":\"Así despide el año el Madrid\",\"listing\":\"Real Ávila 21:00 Real Madrid\",\"status\":\"scheduled\"}"
+          }
+        ]
+      }
+    ]
+  },
+  "discover_official": {
+    "status": "completed",
+    "max_tool_calls": 1,
+    "output": [
+      {
+        "type": "web_search_call",
+        "status": "completed",
+        "action": {
+          "type": "search",
+          "sources": []
+        }
+      },
+      {
+        "type": "web_search_call",
+        "status": "searching",
+        "action": {
+          "type": "search"
+        }
+      },
+      {
+        "type": "message",
+        "status": "completed",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "{\"team\":\"\",\"competition\":\"\",\"home\":\"\",\"away\":\"\",\"kickoffUTC\":\"\",\"round\":\"\",\"leg\":-1,\"source\":\"\",\"title\":\"\",\"listing\":\"\",\"status\":\"unknown\"}"
+          }
+        ]
+      }
+    ]
+  },
+  "ft_independent": {
+    "status": "completed",
+    "max_tool_calls": 1,
+    "output": [
+      {
+        "type": "web_search_call",
+        "status": "completed",
+        "action": {
+          "type": "search",
+          "sources": [
+            {
+              "type": "url",
+              "url": "https://en.as.com/soccer/real-madrid-vs-osasuna-live-online-score-stats-goals-updates-laliga-202627-f202612-n/"
+            }
+          ]
+        }
+      },
+      {
+        "type": "web_search_call",
+        "status": "searching",
+        "action": {
+          "type": "open_page"
+        }
+      },
+      {
+        "type": "message",
+        "status": "completed",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "{\"status\":\"ft\",\"team\":\"Real Madrid\",\"competition\":\"La Liga\",\"home\":\"Real Madrid\",\"away\":\"Osasuna\",\"kickoffUTC\":\"2026-12-13T20:00:00Z\",\"round\":\"league\",\"leg\":0,\"source\":\"https://en.as.com/soccer/real-madrid-vs-osasuna-live-online-score-stats-goals-updates-laliga-202627-f202612-n/\",\"title\":\"Real Madrid vs Osasuna summary: score, goals, highlights | LaLiga 2026/27\",\"outcome\":\"unknown\",\"rank\":-1,\"points\":-1,\"starters\":[],\"homeGoals\":5,\"awayGoals\":0,\"homePens\":-1,\"awayPens\":-1,\"goals\":[{\"team\":\"Real Madrid\",\"name\":\"Mbappé\",\"minute\":\"22\"},{\"team\":\"Real Madrid\",\"name\":\"Bernardo Silva\",\"minute\":\"50\"},{\"team\":\"Real Madrid\",\"name\":\"Güler\",\"minute\":\"68\"},{\"team\":\"Real Madrid\",\"name\":\"Vinicius Junior\",\"minute\":\"76\"},{\"team\":\"Real Madrid\",\"name\":\"Carlos Espí\",\"minute\":\"86\"}]}"
+          }
+        ]
+      }
+    ]
+  },
+  "ft_official": {
+    "status": "completed",
+    "max_tool_calls": 1,
+    "output": [
+      {
+        "type": "web_search_call",
+        "status": "completed",
+        "action": {
+          "type": "search",
+          "sources": [
+            {
+              "type": "url",
+              "url": "https://www.realmadrid.com/en-US/news/football/first-team/reports/cronica-real-madrid-osasuna-j16-liga-13-12-2026"
+            }
+          ]
+        }
+      },
+      {
+        "type": "message",
+        "status": "completed",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "{\"status\":\"ft\",\"team\":\"Real Madrid\",\"competition\":\"La Liga\",\"home\":\"Real Madrid\",\"away\":\"Osasuna\",\"kickoffUTC\":\"2026-12-13T20:00:00Z\",\"round\":\"league\",\"leg\":0,\"source\":\"https://www.realmadrid.com/en-US/news/football/first-team/reports/cronica-real-madrid-osasuna-j16-liga-13-12-2026\",\"title\":\"Thrashing to bid farewell to the year at the Bernabéu\",\"outcome\":\"unknown\",\"rank\":-1,\"points\":-1,\"starters\":[],\"homeGoals\":5,\"awayGoals\":0,\"homePens\":-1,\"awayPens\":-1,\"goals\":[{\"team\":\"Real Madrid\",\"name\":\"Mbappé\",\"minute\":\"23\"},{\"team\":\"Real Madrid\",\"name\":\"Bernardo\",\"minute\":\"51\"},{\"team\":\"Real Madrid\",\"name\":\"Arda Güler\",\"minute\":\"69\"},{\"team\":\"Real Madrid\",\"name\":\"Vini Jr.\",\"minute\":\"77\"},{\"team\":\"Real Madrid\",\"name\":\"Carlos Espí\",\"minute\":\"87\"}]}"
+          }
+        ]
+      }
+    ]
+  }
+}

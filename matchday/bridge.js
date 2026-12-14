@@ -1,8 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { alreadyPosted } from "../src/matchday-lineup.js";
-import { fixture } from "./fixture.js";
+import { fixture, day, minute } from "./fixture.js";
 import { inWindow } from "./plan.js";
-import { search, official, independent, corroborate } from "./evidence.js";
+import { search, authority, official, independent, corroborate } from "./evidence.js";
 
 export async function deliver(f, phase, content, config, permit, fetcher = fetch, now = Date.now) {
   const { guildId, channel, discordToken, applicationId } = config;
@@ -42,15 +42,20 @@ export async function run(phase, config, permit, fetcher = fetch, now = Date.now
   const f = fixture(ticket.fixture);
   const active = () => phase === "discover" || (f && inWindow(phase, now(), f));
   if (!active()) return "idle";
+  if (phase === "discover") {
+    const candidate = await search(phase, independent, config.openai.apiKey, fetcher, null, now());
+    if (!candidate || candidate.at <= now() + 85 * minute || candidate.at > now() + 7 * day ||
+        !await permit("second")) return "waiting";
+    const confirmed = await search(phase, [authority[candidate.competition]], config.openai.apiKey, fetcher, candidate, now());
+    if (!confirmed || confirmed.id !== candidate.id || confirmed.at !== candidate.at ||
+        confirmed.home !== candidate.home || confirmed.away !== candidate.away) return "unverified";
+    return await permit("admit", confirmed) ? "scheduled" : "rejected";
+  }
   const a = await search(phase, official, config.openai.apiKey, fetcher, f, now());
   if (a?.changed) { await permit("cancel"); return "halt"; }
   if (!a || !active() || !await permit("second")) return "waiting";
   const b = await search(phase, independent, config.openai.apiKey, fetcher, f, now());
   if (b?.changed) { await permit("cancel"); return "halt"; }
-  if (phase === "discover") {
-    if (!b || a.id !== b.id || a.at !== b.at) return "unverified";
-    return await permit("admit", a) ? "scheduled" : "rejected";
-  }
   const content = corroborate(phase, a, b, f);
   return content ? deliver(f, phase, content, config, permit, fetcher, now) : "unverified";
 }

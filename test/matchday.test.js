@@ -196,6 +196,8 @@ test("daily independent discovery accepts matching timed schedule rows without a
   const press = { ...listing, title: "Resultados de Copa", listing: "Avila 21:00 Real Madrid",
     source: "https://as.com/resultados/futbol/copa_del_rey/2026_2027/jornada/dieciseisavos_a_1/" };
   for (const invalid of [null, { status: "unknown" }, { kickoffUTC: "2026-12-17T19:00:00Z" },
+    { kickoffUTC: "2026-12-17T19:00:00Z", listing: "Real Ávila 20:00 Real Madrid" },
+    { source: "https://www.realmadrid.com/football/fixtures/real-avila-real-madrid" },
     { home: "Other" }, { team: "women" }, { listing: "Avila TBD Real Madrid" }]) {
     const state = fresh(now - 2000);
     begin(state, now, "d");
@@ -205,8 +207,15 @@ test("daily independent discovery accepts matching timed schedule rows without a
       assert.equal(url, "https://api.openai.com/v1/responses");
       const body = JSON.parse(options.body);
       assert.equal(body.max_tool_calls, 1);
-      assert.doesNotMatch(body.input, /vila|2702180/);
-      return Response.json(raw(calls++ ? { ...press, ...invalid } : listing));
+      if (calls === 0) {
+        assert.doesNotMatch(body.input, /vila|2702180/);
+        assert.deepEqual(body.tools[0].filters.allowed_domains, independent);
+      } else {
+        assert.deepEqual(body.tools[0].filters.allowed_domains, ["rfef.es"]);
+        assert.match(body.input, /dieciseisavos Real Ávila Real Madrid/);
+        assert.doesNotMatch(body.input, /20:00:00Z|21:00|2702180/);
+      }
+      return Response.json(raw(calls++ ? { ...listing, ...invalid } : press));
     }, () => now);
     assert.equal(calls, 2);
     assert.equal(result, invalid ? "unverified" : "scheduled");
