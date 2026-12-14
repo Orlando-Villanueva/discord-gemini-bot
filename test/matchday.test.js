@@ -298,3 +298,127 @@ test("a cancellation survives replay but a new time needs fresh admission", () =
   assert.equal(claim(s, "old", "xi", "second", start), false);
   assert.equal(s.records[f.id].used.xi, 1);
 });
+
+const shifted = (minutes) => ({ ...xi, kickoffUTC: new Date(kickoff + minutes * minute).toISOString().replace(".000", "") });
+async function moveCheck(state, at, shift, { calendar = shift, organizer = shift, patch = {}, phase = "xi" } = {}) {
+  const id = String(at);
+  assert.equal(begin(state, at, id).phase, phase);
+  const rec = state.records[f.id];
+  const permit = async (step, input) => claim(state, id, phase, step, at, input) && { fixture: rec.f };
+  let calls = 0;
+  const result = await run(phase, config, permit, async (url, options) => {
+    if (url === "https://cal.fixcals.com/esp-real-madrid.ics") {
+      assert.equal(rec.cancelled, true);
+      assert.equal(nextSlot(state, at).phase, "discover");
+      return new Response(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FixCals//esp-real-madrid//ES",
+        "BEGIN:VEVENT", "UID:game", "STATUS:CONFIRMED", "SUMMARY:Real Ávila - Real Madrid",
+        "DTSTART:" + shifted(calendar).kickoffUTC.replace(/[-:]/g, ""), "DESCRIPTION:Copa del Rey - Dieciseisavos",
+        "END:VEVENT", "END:VCALENDAR"].join("\r\n"));
+    }
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    const body = JSON.parse(options.body);
+    assert.equal(body.max_tool_calls, 1);
+    if (++calls === 1) return Response.json(raw({ ...shifted(shift), title: "New match time", status: "changed", ...patch }));
+    assert.equal(calls, 2);
+    assert.deepEqual(body.tools[0].filters.allowed_domains, ["rfef.es"]);
+    const local = new Date(kickoff + (organizer + 60) * minute).toISOString().slice(11, 16);
+    return Response.json(raw({ ...shifted(organizer), source: "https://rfef.es/es/noticias/horarios-de-copa",
+      title: "Horarios Copa", status: "scheduled", listing: "Real Ávila " + local + " Real Madrid" }));
+  }, () => at);
+  return { result, calls };
+}
+
+test("earlier and later kickoffs use remaining slots and reject stale jobs after restart", async () => {
+  for (const shift of [-42, 20, -82]) {
+    const s = newState();
+    assert.deepEqual(await moveCheck(s, start, shift), { result: "rescheduled", calls: 2 });
+    const restored = structuredClone(s);
+    const r = restored.records[f.id];
+    assert.equal(r.f.at, kickoff + shift * minute);
+    assert.equal(r.used.xi, 2);
+    assert.equal(claim(restored, String(start), "xi", "move", start, shifted(shift)), false);
+    assert.equal(claim(restored, String(start), "xi", "send", start), false);
+    assert.equal(admit(restored, xi, start - minute), false);
+    const slot = nextSlot(restored, start);
+    assert.equal(slot.phase, shift === -82 ? "ft" : "xi");
+    assert.ok(slot.at >= start);
+    assert.equal(nextSlot(restored, r.f.at).phase, "ft");
+  }
+});
+
+test("no replacement on disagreement, cancellation, missing date or expired kickoff", async () => {
+  for (const [options, count] of [[{ calendar: 10 }, 1], [{ organizer: 10 }, 2],
+    [{ patch: { kickoffUTC: "", title: "Postponed" } }, 1], [{ patch: { title: "Cancelled" } }, 1],
+    [{ patch: { kickoffUTC: shifted(-90).kickoffUTC } }, 1]]) {
+    const s = newState();
+    assert.deepEqual(await moveCheck(s, start, 15, options), { result: "halt", calls: count });
+    assert.equal(nextSlot(structuredClone(s), start).phase, "discover");
+    assert.equal(claim(s, String(start), "xi", "send", start), false);
+  }
+});
+
+test("unconfirmed interruption waits for a final, verified future move retains the XI reservation", async () => {
+  const s = newState();
+  begin(s, start, "first");
+  for (const step of ["first", "second", "send"]) assert.ok(claim(s, "first", "xi", step, start));
+  const time = kickoff + 105 * minute;
+  assert.deepEqual(await moveCheck(s, time, 0, { phase: "ft", patch: { status: "unknown", title: "Temporary delay" } }),
+    { result: "waiting", calls: 1 });
+  assert.equal(nextSlot(s, time).at, time + 5 * minute);
+  assert.equal(s.records[f.id].sent.ft, undefined);
+  assert.equal((await moveCheck(s, time + 5 * minute, 150, { phase: "ft" })).result, "rescheduled");
+  const restored = structuredClone(s);
+  assert.deepEqual(restored.records[f.id].used, { xi: 2, ft: 3 });
+  assert.deepEqual(restored.records[f.id].sent, { xi: true });
+  assert.equal(nextSlot(restored, time + 6 * minute).at, kickoff + 255 * minute);
+});
+
+test("two move checks maximum, no budget reset or oscillation", async () => {
+  const s = newState();
+  for (const shift of [10, 20, 30]) {
+    const result = await moveCheck(s, start + (shift - 10) * minute, shift);
+    assert.equal(result.result, shift === 30 ? "halt" : "rescheduled");
+  }
+  assert.equal(s.records[f.id].used.xi, 5);
+  assert.equal(nextSlot(s, start + 20 * minute).phase, "discover");
+  const limited = newState();
+  limited.records[f.id].used.xi = 30;
+  await moveCheck(limited, start, 10);
+  assert.equal(limited.records[f.id].used.xi, 32);
+  assert.equal(nextSlot(limited, start).phase, "ft");
+  const stale = newState();
+  await moveCheck(stale, start, 15);
+  assert.equal((await moveCheck(stale, start + 15 * minute, 0)).result, "halt");
+});
+
+test("late result waits for two reports and an expired replacement permit cannot revive a match", async () => {
+  const s = newState();
+  const at = kickoff + 150 * minute;
+  const final = { ...ft, status: "aet", awayGoals: 2, homePens: -1, awayPens: -1 };
+  s.records[f.id].used.ft = 10;
+  begin(s, at, "late");
+  let searches = 0;
+  let deliveries = 0;
+  const response = await run("ft", config, async (step) =>
+    claim(s, "late", "ft", step, at) && { fixture: f }, async (url, opts) => {
+    if (url === "https://api.openai.com/v1/responses") return Response.json(raw(searches++ ? other(final) : final));
+    if (opts.method === "POST") {
+      assert.equal(searches, 2);
+      assert.match(JSON.parse(opts.body).content, /a\.e\.t\./);
+      deliveries++;
+      return Response.json({});
+    }
+    if (url.endsWith("@me")) return Response.json({ id: config.applicationId, bot: true });
+    if (url.includes("limit=")) return Response.json([{ author: { id: "other" }, timestamp: new Date(at).toISOString() }]);
+    return Response.json({ name: "real-madrid", id: config.channel, guild_id: config.guildId, type: 0 });
+  }, () => at);
+  assert.equal(searches, 2);
+  assert.equal(response, "sent");
+  assert.equal(deliveries, 1);
+  assert.equal(s.records[f.id].used.ft, 12);
+  const stopped = newState();
+  begin(stopped, start, "expired");
+  for (const step of ["first", "cancel", "verify"]) assert.ok(claim(stopped, "expired", "xi", step, start, shifted(10)));
+  assert.equal(claim(stopped, "expired", "xi", "move", start + 110000, shifted(10)), false);
+  assert.equal(nextSlot(stopped, start).phase, "discover");
+});

@@ -28,13 +28,16 @@ export function nextSlot(s, now) {
 
 // One men’s team, one pending fixture. Never reuse time as the delivery identity.
 export function admit(s, input, now) {
-  const f = fixture(input);
-  if (!f || f.at <= now + 85 * minute || f.at > now + 7 * day) return false;
+  return schedule(s, fixture(input), now, 85 * minute);
+}
+
+function schedule(s, f, now, lead) {
+  if (!f || f.at <= now + lead || f.at > now + 7 * day) return false;
   const previous = s.records[f.id];
   for (const r of Object.values(s.records)) {
     if (r.f.id !== f.id && Math.abs(r.f.at - f.at) < 12 * 3600000) return false;
   }
-  if (previous && (previous.cancelled && previous.f.at === f.at || previous.sent.ft)) return false;
+  if (previous && (previous.cancelled && previous.f.at === f.at || previous.sent.ft || previous.retired?.includes(f.at))) return false;
   const rec = previous ?? { used: { xi: 0, ft: 0 }, sent: {}, last: -100 };
   if (rec.f?.at !== f.at) rec.last = -100;
   rec.f = f;
@@ -64,7 +67,7 @@ export function begin(s, now, id) {
   return s.job;
 }
 
-export function claim(s, id, phase, step, now) {
+export function claim(s, id, phase, step, now, input) {
   const j = s?.job;
   if (!s?.enabled || !j || j.id !== id || phase !== j.phase || now < j.started || now >= j.started + 110000) return false;
   if (phase === "discover") {
@@ -73,8 +76,34 @@ export function claim(s, id, phase, step, now) {
     return true;
   }
   const r = s.records[j.key];
-  if (!r || r.cancelled || r.sent[phase] || !inWindow(phase, now, r.f)) return false;
-  if (step === "cancel") { r.cancelled = true; return true; }
+  if (!r || j.key !== s.active || r.sent[phase]) return false;
+  // Stop first, even if a lookup completed just after the old window closed.
+  if (step === "cancel" && !r.cancelled && ["second", "send"].includes(j.step)) {
+    r.cancelled = true;
+    (r.retired ??= []).push(r.f.at);
+    j.step = "stopped";
+    return true;
+  }
+  if (step === "verify" && r.cancelled && j.step === "stopped") {
+    const proposed = fixture(input);
+    if (!proposed || proposed.id !== j.key || proposed.home !== r.f.home || proposed.away !== r.f.away ||
+        proposed.at <= now || proposed.at > now + day || r.retired.includes(proposed.at) ||
+        (r.verifications ?? 0) >= 2 || r.used[phase] >= caps[phase]) return false;
+    r.used[phase]++;
+    r.verifications = (r.verifications ?? 0) + 1;
+    j.proposed = proposed.at;
+    j.step = "move";
+    return true;
+  }
+  if (step === "move" && r.cancelled && j.step === "move") {
+    const verified = fixture(input);
+    if (!verified || verified.id !== j.key || verified.at !== j.proposed ||
+        verified.home !== r.f.home || verified.away !== r.f.away ||
+        !schedule(s, verified, now, 0)) return false;
+    j.step = "spent";
+    return true;
+  }
+  if (r.cancelled || !inWindow(phase, now, r.f)) return false;
   if (step !== j.step) return false;
   if (step === "send") {
     r.sent[phase] = true;

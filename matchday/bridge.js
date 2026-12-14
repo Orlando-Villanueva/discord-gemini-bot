@@ -54,7 +54,17 @@ export async function run(phase, config, permit, fetcher = fetch, now = Date.now
     return await permit("admit", confirmed) ? "scheduled" : "rejected";
   }
   const a = await search(phase, official, config.openai.apiKey, fetcher, f, now());
-  if (a?.changed) { await permit("cancel"); return "halt"; }
+  if (a?.changed) {
+    // The stopped state is durable before either external check. No fallback on disagreement.
+    if (!await permit("cancel") || !a.replacement || a.replacement.at <= now()) return "halt";
+    const lead = await readCalendar(fetcher, now());
+    if (!lead || lead.id !== f.id || lead.home !== f.home || lead.away !== f.away ||
+        lead.at !== a.replacement.at || !await permit("verify", lead)) return "halt";
+    const verified = await search("discover", [authority[f.competition]], config.openai.apiKey, fetcher, lead, now());
+    if (!verified || verified.id !== f.id || verified.home !== f.home || verified.away !== f.away ||
+        verified.at !== lead.at || !await permit("move", verified)) return "halt";
+    return "rescheduled";
+  }
   if (!a || !active() || !await permit("second")) return "waiting";
   const b = await search(phase, independent, config.openai.apiKey, fetcher, f, now());
   if (b?.changed) { await permit("cancel"); return "halt"; }

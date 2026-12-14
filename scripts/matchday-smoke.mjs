@@ -15,6 +15,8 @@ const game = { team: "men-first", competition: "ucl", round: "league", leg: 0, h
   kickoffUTC: "2030-12-11T20:00:00Z" };
 const phases = [];
 const posts = [];
+const move = process.argv.includes("--move");
+let moved = false;
 let searches = 0;
 let calendars = 0;
 let mf;
@@ -25,7 +27,7 @@ const fetcher = async (url, opts) => {
     calendars++;
     return new Response([
       "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FixCals//esp-real-madrid//ES",
-      "BEGIN:VEVENT", "UID:arsenal", "DTSTART:20301211T200000Z", "STATUS:CONFIRMED",
+      "BEGIN:VEVENT", "UID:arsenal", moved ? "DTSTART:20301211T201500Z" : "DTSTART:20301211T200000Z", "STATUS:CONFIRMED",
       "SUMMARY:Arsenal - Real Madrid", "DESCRIPTION:UEFA Champions League - Jornada 6",
       "END:VEVENT", "END:VCALENDAR",
     ].join("\r\n"));
@@ -35,10 +37,13 @@ const fetcher = async (url, opts) => {
     const body = JSON.parse(opts.body);
     const primary = body.tools[0].filters.allowed_domains.includes("uefa.com");
     const phase = phases.at(-1);
+    const change = move && phase === "xi" && !moved;
+    if (change) moved = true;
+    const lookup = body.text.format.schema.properties.listing !== undefined;
     const name = phase === "xi" ? "lineup" : "report";
     const source = "https://" + (primary ? "uefa.com" : "as.com") + "/football/arsenal-real-madrid-" + name;
-    const m = { ...game, title: "Arsenal Real Madrid " + name, source, listing: "Arsenal Real Madrid 21:00",
-      status: { discover: "scheduled", xi: "confirmed_xi", ft: "ft" }[phase],
+    const m = { ...game, kickoffUTC: moved ? "2030-12-11T20:15:00Z" : game.kickoffUTC, title: "Arsenal Real Madrid " + name, source, listing: moved ? "Arsenal Real Madrid 21:15" : "Arsenal Real Madrid 21:00",
+      status: change ? "changed" : lookup ? "scheduled" : { xi: "confirmed_xi", ft: "ft" }[phase],
       confirmation: "XI titular", starters: Array.from("ABCDEFGHIJK", (v, i) => ({ name: "Test " + v, shirt: primary ? i + 1 : -1 })),
       homeGoals: 0, awayGoals: 0, homePens: -1, awayPens: -1, goals: [], outcome: "unknown" };
     return Response.json({ status: "completed", output: [
@@ -93,16 +98,18 @@ try {
   const initial = await (await call("/arm")).json();
   assert.ok(initial.enabled);
   assert.deepEqual(await (await call("/arm")).json(), initial);
-  await new Promise((resolve) => setTimeout(resolve, 6500));
-  assert.deepEqual(phases, ["discover", "xi", "ft"]);
-  assert.equal(calendars, 1);
-  assert.equal(searches, 5);
+  await new Promise((resolve) => setTimeout(resolve, move ? 8000 : 6500));
+  assert.deepEqual(phases, move ? ["discover", "xi", "xi", "ft"] : ["discover", "xi", "ft"]);
+  assert.equal(calendars, move ? 2 : 1);
+  assert.equal(searches, move ? 7 : 5);
   assert.equal(posts.length, 2);
   assert.match(posts[0].content, /Starting XI vs Arsenal/);
   assert.match(posts[1].content, /Arsenal 0–0 Real Madrid/);
   await mf.dispose();
   mf = start(false);
   const restored = await (await call("/arm")).json();
+  assert.equal(restored.active.f.kickoffUTC, move ? "2030-12-11T20:15:00Z" : game.kickoffUTC);
+  assert.deepEqual(restored.active.used, { xi: move ? 4 : 2, ft: 2 });
   assert.deepEqual(restored.active.sent, { xi: true, ft: true });
   assert.equal((await (await call("/stop")).json()).alarm, null);
   assert.equal((await (await call("/arm")).json()).enabled, false);

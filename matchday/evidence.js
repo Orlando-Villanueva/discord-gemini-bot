@@ -57,7 +57,7 @@ export async function search(phase, domains, key, fetcher, f, now) {
         ". Leg 1 or 2 only for two-legged ties, otherwise 0. " +
         (phase === "discover" ? discoveryQuery(f) :
           "Verify this fixture: " + JSON.stringify(f) + ". " + target +
-          " Return changed for suspension, postponement, abandonment or rescheduling. Return unknown for unsupported facts. " +
+          " Return changed for cancellation, formal suspension, postponement, abandonment or rescheduling. For changed use kickoffUTC only for an explicitly confirmed replacement, otherwise empty. A temporary interruption during play or a match still running is unknown, never a new kickoff or final. Return unknown for unsupported facts. " +
           "For full time report Real Madrid's resulting outcome only if explicitly stated, and confirmed postgame rank and points only if stated. " +
           "Use -1 for absent numbers, unknown for absent outcome, canonical team names for goals and minute format 45+2 or 55."),
     }),
@@ -122,8 +122,12 @@ export function evidence(raw, phase, domains, f) {
   if (!path.includes(fold(f.opponent)) || !path.includes("realmadrid") ||
       m.home !== f.home || m.away !== f.away || m.competition !== f.competition ||
       m.round !== f.round || m.team !== f.team || m.leg !== f.leg) return null;
-  if (m.status === "changed" || (found && found.at !== f.at)) return { changed: true };
-  if (!found || found.id !== f.id || /previ[ao]|predict|probable|posible|convocatoria|squad|pronostic|expected|rumor|proyectad|prediccion/.test(label)) return null;
+  if (/previ[ao]|predict|probable|posible|convocatoria|squad|pronostic|expected|rumor|proyectad|prediccion/.test(label)) return null;
+  if (m.status === "changed") {
+    const stopped = /cancelled|canceled|cancelad|abandon|suspendi|suspended/.test(label);
+    return { changed: true, replacement: !stopped && found && found.at !== f.at ? found : null };
+  }
+  if (!found || found.id !== f.id) return null;
   if (phase === "xi") {
     const report = independent.includes(host);
     if (m.status !== "confirmed_xi" || !Array.isArray(m.starters) || m.starters.length !== 11) return null;
@@ -138,7 +142,7 @@ export function evidence(raw, phase, domains, f) {
         !known.every((p) => Number.isInteger(p.shirt) && p.shirt > 0 && p.shirt <= 99) ||
         new Set(m.starters.map((p) => fold(p.name))).size !== 11 ||
         new Set(known.map((p) => p.shirt)).size !== known.length) return null;
-    return m;
+    return found.at !== f.at ? { changed: true, replacement: found } : m;
   }
   if (/liveonline/.test(path) && !/summary|fulltime|finalscore/.test(fold(m.title))) return null;
   if (/endirecto|minutoaminuto|liveblog|alineacion|onceinicial|lineup/.test(label)) return null;
@@ -147,7 +151,7 @@ export function evidence(raw, phase, domains, f) {
   if (m.status === "pens") {
     if ((!legs(f) && m.homeGoals !== m.awayGoals) || !score(m.homePens) || !score(m.awayPens) || m.homePens === m.awayPens) return null;
   } else if ((f.round !== "league" && !legs(f) && m.homeGoals === m.awayGoals) || m.homePens !== -1 || m.awayPens !== -1) return null;
-  return m;
+  return found.at !== f.at ? { changed: true } : m;
 }
 
 function scorerKey(m) {

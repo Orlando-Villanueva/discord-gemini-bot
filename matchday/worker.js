@@ -24,7 +24,9 @@ export class MatchdayClock extends DurableObject {
     const path = new URL(req.url).pathname;
     const id = req.headers.get("x-job");
     const phase = req.headers.get("x-phase");
-    const input = path === "/admit" ? await req.json() : null;
+    const step = req.headers.get("x-step");
+    const input = path === "/admit" || (path === "/claim" && ["verify", "move"].includes(step))
+      ? await req.json() : null;
     return this.ctx.storage.transaction(async (tx) => {
       const now = Date.now();
       let s = await tx.get("state");
@@ -38,7 +40,7 @@ export class MatchdayClock extends DurableObject {
         s.job = null;
         await save(tx, s, now);
       } else if (path === "/claim") {
-        if (!claim(s, id, phase, req.headers.get("x-step"), now)) return deny();
+        if (!claim(s, id, phase, step, now, input)) return deny();
         await save(tx, s, now);
         return Response.json({ fixture: s.records[s.job.key]?.f ?? null });
       } else if (path === "/admit") {
