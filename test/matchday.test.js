@@ -204,6 +204,7 @@ test("daily independent discovery accepts matching timed schedule rows without a
     let calls = 0;
     const permit = async (step, value) => step === "admit" ? admit(state, value, now) : claim(state, "d", "discover", step, now);
     const result = await run("discover", config, permit, async (url, options) => {
+      if (url === "https://cal.fixcals.com/esp-real-madrid.ics") return new Response(null, { status: 503 });
       assert.equal(url, "https://api.openai.com/v1/responses");
       const body = JSON.parse(options.body);
       assert.equal(body.max_tool_calls, 1);

@@ -1,5 +1,5 @@
 // Real workerd alarm + persistent SQLite + actual localhost Radar route.
-// Only the passage of time, OpenAI responses, and Discord responses are simulated.
+// Only the passage of time, calendar, OpenAI responses, and Discord responses are simulated.
 import { Miniflare, Response as WorkerResponse } from "miniflare";
 import { randomBytes } from "node:crypto";
 import { readFileSync, mkdtempSync } from "node:fs";
@@ -16,10 +16,20 @@ const game = { team: "men-first", competition: "ucl", round: "league", leg: 0, h
 const phases = [];
 const posts = [];
 let searches = 0;
+let calendars = 0;
 let mf;
 let now;
 const fetcher = async (url, opts) => {
   if (url.startsWith(origin + "/")) return mf.dispatchFetch(url, { method: "POST", body: opts.body, headers: opts.headers });
+  if (url === "https://cal.fixcals.com/esp-real-madrid.ics") {
+    calendars++;
+    return new Response([
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FixCals//esp-real-madrid//ES",
+      "BEGIN:VEVENT", "UID:arsenal", "DTSTART:20301211T200000Z", "STATUS:CONFIRMED",
+      "SUMMARY:Arsenal - Real Madrid", "DESCRIPTION:UEFA Champions League - Jornada 6",
+      "END:VEVENT", "END:VCALENDAR",
+    ].join("\r\n"));
+  }
   if (url === "https://api.openai.com/v1/responses") {
     searches++;
     const body = JSON.parse(opts.body);
@@ -85,7 +95,8 @@ try {
   assert.deepEqual(await (await call("/arm")).json(), initial);
   await new Promise((resolve) => setTimeout(resolve, 6500));
   assert.deepEqual(phases, ["discover", "xi", "ft"]);
-  assert.equal(searches, 6);
+  assert.equal(calendars, 1);
+  assert.equal(searches, 5);
   assert.equal(posts.length, 2);
   assert.match(posts[0].content, /Starting XI vs Arsenal/);
   assert.match(posts[1].content, /Arsenal 0–0 Real Madrid/);

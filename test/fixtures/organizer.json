@@ -1,0 +1,29 @@
+{
+  "status": "completed",
+  "max_tool_calls": 1,
+  "output": [
+    {
+      "type": "web_search_call",
+      "status": "completed",
+      "action": {
+        "type": "search",
+        "sources": [
+          {
+            "type": "url",
+            "url": "https://rfef.es/es/noticias/fechas-horarios-y-televisiones-de-los-dieciseisavos-de-copa"
+          }
+        ]
+      }
+    },
+    {
+      "type": "message",
+      "status": "completed",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "{\"team\":\"men-first\",\"competition\":\"copa\",\"home\":\"Real Ávila\",\"away\":\"Real Madrid\",\"kickoffUTC\":\"2026-12-17T20:00:00Z\",\"round\":\"R32\",\"leg\":0,\"source\":\"https://rfef.es/es/noticias/fechas-horarios-y-televisiones-de-los-dieciseisavos-de-copa\",\"title\":\"Fechas, horarios y televisiones de los dieciseisavos de Copa\",\"listing\":\"Jueves, 17 de diciembre I 21:00 h. | REAL ÁVILA CF - REAL MADRID CF | MOVISTAR\",\"status\":\"scheduled\"}"
+        }
+      ]
+    }
+  ]
+}

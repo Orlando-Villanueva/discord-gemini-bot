@@ -30,6 +30,7 @@ test("saved broad result supplies a lead only, unknown organizer cannot admit it
     steps.push(step);
     return true;
   }, async (url, opts) => {
+    if (url === "https://cal.fixcals.com/esp-real-madrid.ics") return new Response(null, { status: 503 });
     assert.equal(url, "https://api.openai.com/v1/responses");
     const body = JSON.parse(opts.body);
     const fields = body.text.format.schema.properties;
@@ -86,7 +87,8 @@ test("unknown, imminent or distant leads consume no organizer lookup", async () 
     const result = await run("discover", { openai: {} }, async (step) => {
       assert.equal(step, "first");
       return true;
-    }, async () => {
+    }, async (url) => {
+      if (url === "https://cal.fixcals.com/esp-real-madrid.ics") return new Response(null, { status: 503 });
       calls++;
       return Response.json(now.startsWith("2026-12-14") ? saved.discover_official : saved.discover_independent);
     }, () => Date.parse(now));

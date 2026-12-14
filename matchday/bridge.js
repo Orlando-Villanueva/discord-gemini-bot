@@ -1,3 +1,4 @@
+import { readCalendar } from "./calendar.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { alreadyPosted } from "../src/matchday-lineup.js";
 import { fixture, day, minute } from "./fixture.js";
@@ -43,7 +44,8 @@ export async function run(phase, config, permit, fetcher = fetch, now = Date.now
   const active = () => phase === "discover" || (f && inWindow(phase, now(), f));
   if (!active()) return "idle";
   if (phase === "discover") {
-    const candidate = await search(phase, independent, config.openai.apiKey, fetcher, null, now());
+    const candidate = await readCalendar(fetcher, now()).catch(() =>
+      search(phase, independent, config.openai.apiKey, fetcher, null, now()));
     if (!candidate || candidate.at <= now() + 85 * minute || candidate.at > now() + 7 * day ||
         !await permit("second")) return "waiting";
     const confirmed = await search(phase, [authority[candidate.competition]], config.openai.apiKey, fetcher, candidate, now());
