@@ -89,3 +89,30 @@ The bot submits the question, and the selected Discord message context when requ
 ## Automatic matchday clock
 
 The [matchday runbook](matchday/README.md) describes the optional Cloudflare alarm, the MATCHDAY_CLOCK and MATCHDAY_SECRET settings, and the approval gates. Keep the existing morning preview schedule. The clock independently discovers men's fixtures through capped OpenAI web searches and never calls the legacy club page readers.
+
+### Copa del Rey pairing news (2026/27)
+
+For the first live round-of-16 rollout, run
+`node src/copa-draw.js --send --round-of-16-only` from a separate Laravel Cloud scheduled
+command. Do not change the 9 a.m. preview, clock, or interaction service. The
+round-of-16 UTC cron is `15,45 12-14 18 12 *`; the command skips slots
+outside its Madrid-time season windows before making any outbound calls.
+December 18 at 13:00 Madrid is the announced draw time. The later windows are
+search windows, not asserted draw dates. Review the windows against federation
+announcements if rounds move. Remove the separate command after this season.
+
+Radar uses its existing OpenAI API key for one bounded search per eligible stage
+per invocation. Search yields a candidate official club URL; Radar fetches that
+specific article and requires a dated Spanish senior-men’s first-team press
+headline with the exact pairing and matching editorial copy. The parser skips
+unsupported wording, results not indexed yet, previews, old rounds, unresolved
+finalists and incomplete evidence. It does not post draw dates. A confirmed
+final pairing uses the same result path and is not called a draw.
+
+Radar verifies the configured Discord bot and `#real-madrid` channel, checks
+recent results before searching and again before sending, sets a season/round
+nonce to cover overlapping calls, suppresses mentions, and reads back the
+message. Read-only dry run is `node src/copa-draw.js` during a check window;
+it can use OpenAI but never calls Discord. The draw still needs an observed
+production scheduled run and first live source. Simulated delivery is covered by
+`node --test test/copa-draw.test.js`.
