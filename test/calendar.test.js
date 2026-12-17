@@ -57,6 +57,25 @@ test("saved calendar and exact RFEF evidence admit once, independently timed", a
   }
 });
 
+test("an inconclusive morning refresh preserves the verified fixture and both posting windows", async () => {
+  const state = fresh(now - 2000);
+  assert.equal((await discover(wrap(row), organizer, now, state)).status, "scheduled");
+  const id = state.active;
+  const unknown = structuredClone(organizer);
+  unknown.output[1].content[0].text = '{"status":"unknown"}';
+  const morning = now + 3 * 86400000;
+  const refresh = await discover(wrap(row), unknown, morning, state);
+  assert.equal(refresh.searches, 1);
+  assert.equal(refresh.status, "unverified");
+  const restored = structuredClone(state);
+  assert.equal(restored.active, id);
+  const start = Date.parse("2026-12-17T18:35:00Z");
+  assert.deepEqual(refresh.slot, { phase: "xi", at: start, offset: -85 });
+  assert.equal(begin(restored, start, "lineup").key, id);
+  assert.equal(nextSlot(restored, Date.parse("2026-12-17T20:00:00Z")).at,
+    Date.parse("2026-12-17T21:45:00Z"));
+});
+
 test("moved kickoff, unknown organizer or absent citation never schedule", async () => {
   const unknown = structuredClone(organizer);
   unknown.output[1].content[0].text = '{"status":"unknown"}';

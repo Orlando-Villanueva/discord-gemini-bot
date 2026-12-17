@@ -28,7 +28,12 @@ export function nextSlot(s, now) {
 
 // One men’s team, one pending fixture. Never reuse time as the delivery identity.
 export function admit(s, input, now) {
-  return schedule(s, fixture(input), now, 85 * minute);
+  const f = fixture(input);
+  const old = s.records[s.active];
+  // A later fixture must not displace an earlier, unfinished match.
+  if (f && old && !old.cancelled && !old.sent.ft && now < old.f.at + 200 * minute &&
+      f.id !== old.f.id && f.at > old.f.at) return false;
+  return schedule(s, f, now, 85 * minute);
 }
 
 function schedule(s, f, now, lead) {
@@ -59,7 +64,9 @@ export function begin(s, now, id) {
     const old = s.records[s.active];
     // Discovery cannot overwrite a match already in its live window.
     if (old && now >= old.f.at - 85 * minute && now < old.f.at + 200 * minute) return null;
-    s.active = null;
+    // Keep the previous schedule unless a corroborated replacement is admitted.
+    // A lookup can return nothing, disagree, or time out after this transaction.
+    if (!old || old.cancelled || old.sent.ft || now >= old.f.at + 200 * minute) s.active = null;
   } else {
     s.records[s.active].last = slot.offset;
   }

@@ -286,6 +286,19 @@ test("idle day discovers at most twice, then no match checks until the next UTC 
   assert.equal(claim(s, "day", "discover", "second", next.at), false);
 });
 
+test("a later fixture cannot displace the verified pending match, but can follow it", () => {
+  const now = kickoff - 12 * 60 * minute;
+  const state = newState();
+  const next = { ...xi, competition: "liga", round: "league", home: "Valencia",
+    kickoffUTC: "2026-12-19T20:00:00Z" };
+  assert.equal(admit(state, next, now), false);
+  assert.equal(state.active, f.id);
+  state.discovery = kickoff + 200 * minute;
+  assert.equal(begin(state, state.discovery, "after-match").phase, "discover");
+  assert.equal(state.active, null);
+  assert.equal(admit(state, next, kickoff + 200 * minute), true);
+});
+
 test("a cancellation survives replay but a new time needs fresh admission", () => {
   const s = newState();
   begin(s, start, "old");
