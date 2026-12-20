@@ -175,12 +175,12 @@ export function corroborate(phase, a, b, f) {
       const shirt = officialShirts.get(fold(p.name));
       return shirt === undefined || (p.shirt !== -1 && p.shirt !== shirt);
     })) return null;
-    return "⚽ **" + link("Real Madrid Starting XI vs " + f.opponent) + "**" + credit + "\n" + a.starters.map((p) => p.name).join(" · ");
+    return "⚪ **" + link("Real Madrid Starting XI vs " + f.opponent) + "**" + credit + "\n" + a.starters.map((p) => p.name).join(" · ");
   }
   if (["homeGoals", "awayGoals", "homePens", "awayPens"].some((k) => a[k] !== b[k])) return null;
   const pens = a.status === "pens";
   const suffix = pens ? " (" + a.homePens + "–" + a.awayPens + " on penalties)" : a.status === "aet" ? " (a.e.t.)" : "";
-  const lines = ["🏁 **" + link("Full Time | " + f.home + " " + a.homeGoals + "–" + a.awayGoals + " " + f.away) + "**" + suffix + credit];
+  const lines = ["⚪ **" + link("Full Time | " + f.home + " " + a.homeGoals + "–" + a.awayGoals + " " + f.away) + "**" + suffix + credit];
   if (scorerKey(a) && scorerKey(a) === scorerKey(b)) {
     for (const team of [a.home, a.away]) {
       const list = a.goals.filter((g) => g.team === team).map((g) => g.name + " " + g.minute + "′");

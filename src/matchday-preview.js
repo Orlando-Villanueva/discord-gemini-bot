@@ -82,7 +82,7 @@ export function formatPreview(match) {
     competitionLine.push(escapeMarkdown(venue));
   }
   return [
-    `⚽ **Matchday | ${escapeMarkdown(home)} vs ${escapeMarkdown(away)}**`,
+    `⚪ **Matchday | ${escapeMarkdown(home)} vs ${escapeMarkdown(away)}**`,
     competitionLine.join(" · "),
     `**Kickoff** ${kickoffClock.format(kickoff)} ET · <t:${Math.floor(kickoff.getTime() / 1000)}:R>`,
   ].join("\n");
