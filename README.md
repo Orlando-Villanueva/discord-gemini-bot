@@ -116,3 +116,8 @@ message. Read-only dry run is `node src/copa-draw.js` during a check window;
 it can use OpenAI but never calls Discord. The draw still needs an observed
 production scheduled run and first live source. Simulated delivery is covered by
 `node --test test/copa-draw.test.js`.
+
+### Al Nassr candidate
+
+[Local replay and limitations](matchday/nassr/README.md) cover the disabled shared-channel pilot.
+Leave AL_NASSR_ENABLED off and AL_NASSR_SECRET unset. The alarm handler has no production route.

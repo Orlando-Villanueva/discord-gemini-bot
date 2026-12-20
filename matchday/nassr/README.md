@@ -17,11 +17,9 @@ identifies the pairing. The [AFC schedule](https://assets.the-afc.com/2026-27_AC
 supplies the league stage, MD3 and 19:00 venue time on December 27, 2026.
 [WeBook](https://webook.com/blog/al-nassr-next-match-tickets/) independently lists the date, time, teams and Riyadh venue.
 The saved JSON is a manual transcription. Its replay timestamps simulate checks. Only AFC supplies the matchday number.
-All XI, score, scorer and penalty examples are fictitious.
+The accelerated worker uses fictitious XI and scoring examples.
 
-Before production, connect independent live evidence retrieval with tool-returned citations and real timestamps,
-verify coverage and permissions, and replace the simulator with an authenticated alarm bridge and Discord transport.
-Persist reservations before sending and derive nonces from the team-specific key.
+Before production, verify coverage and permissions, and replace the simulator with a production clock.
 The current rules cover Saudi league play, Saudi Super Cup semifinal/final and AFC Elite league stage.
 No qualification or specific Super Cup final pairing is assumed.
 
@@ -33,3 +31,29 @@ A bench claim needs a confirmed bench on both sides. Absence requires complete s
 Use a resolved player identity, club and nationality, never a surname alone.
 Match goals exclude shootout kicks. Only a matching scoring record yields the count.
 The tests use invented events to exercise these conditions. No live Ronaldo claim is made.
+
+## Public-page replay and release limits
+
+Run `node scripts/nassr-check.mjs` offline. Add `--live` for one read of each of the four public pages
+below. The CLI always uses a fake room, local credentials and captured transport. It advances to
+preview time assuming unchanged pages. It never schedules anything or contacts Discord.
+
+- [AFC 2683601](https://www.the-afc.com/en/matches/afc-champions-league-elite/20262027/2683601)
+  and [Sports Mole 260489](https://www.sportsmole.co.uk/football/afc-champions-league/al-nassr-vs-al-wasl_game_260489.html)
+  supply the upcoming kickoff. The organizer's schedule supplies the round.
+- [AFC 2683658](https://www.the-afc.com/en/matches/afc-champions-league-elite/20262027/2683658)
+  and [Sports Mole 264147](https://www.sportsmole.co.uk/football/afc-champions-league/al-gharafa-vs-al-nassr_game_264147.html)
+  supply the historical final and scoring events. The two pages disagree on the last minute.
+  HTML fixtures retain selected JSON and scoreboard fields, with Nuxt references reindexed.
+- The [independent XI](https://m.dongqiudi.com/en/lineups/54565733) is a manual historical
+  transcription with reviewed player aliases. Only the completed AFC lineup shape is proven.
+  Sports Mole provided no XI. No automatic pregame XI or independent Ronaldo identity feed is available.
+  The live pair may omit scorer detail when identity or event data differs.
+
+The unmounted POST handler accepts only a bearer and an empty body. It needs a separate
+AL_NASSR_SECRET, explicit enablement, pinned guild/channel, atomic clock storage and an injected
+transport. A failed acknowledgement consumes the reservation to avoid a second post.
+The simulator is not a production bridge. Before activation, review source reuse permissions,
+verify both pregame sources and delivery timing, and obtain approval for the isolated clock,
+its secret, authenticated relay, real transport and the exact production configuration.
+Do not run periodic XI reads until both parsers have verified pregame evidence.

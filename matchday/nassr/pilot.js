@@ -40,7 +40,7 @@ function parse(row, now, primary) {
   if (!URL.canParse(row.url)) return null;
   const host = new URL(row.url).hostname.replace(/^www\./, "");
   if (primary ? host !== competition.host && !(competition.host === "the-afc.com" && host === "assets.the-afc.com" && row.status === "scheduled") :
-    !(row.status === "scheduled" ? ["webook.com","espn.com","sofascore.com"] : ["espn.com","arriyadiyah.com","goal.com"]).includes(host)) return null;
+    !(row.status === "scheduled" ? ["webook.com","espn.com","sofascore.com","sportsmole.co.uk"] : ["espn.com","arriyadiyah.com","goal.com","sportsmole.co.uk","m.dongqiudi.com"]).includes(host)) return null;
   const date = new Date(at + 180 * minute);
   const season = date.getUTCFullYear() - Number(date.getUTCMonth() < 6);
   const id = [namespace, season, fold(row.competition), stage, round, fold(home), fold(away)].join(":");
@@ -99,7 +99,7 @@ export function next(state, now) {
   return null;
 }
 
-function verifiedText(f, phase, rows, now) {
+export function verifiedText(f, phase, rows, now) {
   const match = agree(rows, now);
   if (!match || match.id !== f.id || match.at !== f.at) return null;
   const [a, b] = rows;
@@ -108,6 +108,11 @@ function verifiedText(f, phase, rows, now) {
       Array.isArray(row.starters) && row.starters.length === 11 && row.starters.every(nameOK) &&
       new Set(row.starters.map(fold)).size === 11)) return null;
     if (a.starters.map(fold).sort().join("|") !== b.starters.map(fold).sort().join("|")) return null;
+    if (a.shirts || b.shirts) {
+      if (!rows.every(row => Array.isArray(row.shirts) && row.shirts.length === 11 && new Set(row.shirts).size === 11 &&
+          row.shirts.every(n => /^[1-9]\d?$/.test(n)))) return null;
+      if (a.starters.some((name, i) => b.starters[b.shirts.indexOf(a.shirts[i])] !== name)) return null;
+    }
     const status = statusLine(rows);
     if (!status) return null;
     return "🟡 **Al Nassr Starting XI vs " + (f.home === club ? f.away : f.home) + "**\n" + status + "\n" + a.starters.join(" · ");
