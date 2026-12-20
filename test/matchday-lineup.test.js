@@ -64,7 +64,7 @@ test("sorts by the club's static positions without displaying labels or a format
   const ordered = orderByClubPosition(squadPage(roster), starters);
   assert.deepEqual(ordered.map((p) => p.number), [1, 16, 4, 17, 8, 14, 6, 15, 5, 25, 10]);
   assert.equal(formatLineup(match, ordered),
-    "⚽ **Real Madrid Starting XI vs Arsenal**\n\nCourtois · Konaté · Huijsen · Cucurella · Valverde · " +
+    "⚪ **Real Madrid Starting XI vs Arsenal**\n\nCourtois · Konaté · Huijsen · Cucurella · Valverde · " +
     "Tchouameni · Camavinga · Arda Güler · Bellingham · Yan Diomande · Mbappé");
   const differentPlayer = roster.map((p) => p.number === "25" ? { ...p, nickname: "Someone else" } : p);
   assert.equal(orderByClubPosition(squadPage(differentPlayer), starters), starters);
@@ -96,4 +96,10 @@ test("uses earlier Radar posts to avoid duplicates, not other senders or old mat
   assert.equal(await alreadyPosted(async () => [{ ...message, author: { id: "other" } }], "radar", header, cutoff), false);
   assert.equal(await alreadyPosted(async () => [{ ...message, timestamp: "2026-12-08T19:00:00Z" }], "radar", header, cutoff), false);
   await assert.rejects(alreadyPosted(async () => [], "radar", header, cutoff), /cannot rule out a duplicate/);
+});
+
+test("old Madrid lineup headers remain duplicates after the club marker change", async () => {
+  const history = async () => [{ author: { id: "bot" }, content: "⚽ **Real Madrid Starting XI vs Arsenal**",
+    timestamp: now.toISOString() }];
+  assert.equal(await alreadyPosted(history, "bot", matchHeader(match), now), true);
 });

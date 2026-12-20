@@ -27,7 +27,9 @@ export async function deliver(f, phase, content, config, permit, fetcher = fetch
     const rows = await request(path + "/messages?limit=100" + (before ? "&before=" + before : ""));
     return rows.map((row) => {
       if (row.author?.id === bot.id && !row.content) throw Error("Unreadable bot history");
-      return row.content?.split("\n")[0].includes(marker) ? { ...row, content: marker } : row;
+      const header = row.content?.split("\n")[0] ?? "";
+      return { ...row, content: header.includes("Real Madrid") && header.includes(marker) &&
+        !header.startsWith("🟡") ? marker : "" };
     });
   }, bot.id, marker, new Date(f.at - 3 * 3600000));
   if (seen || !inWindow(phase, now(), f) || !await permit("send") || !inWindow(phase, now(), f)) return "skip";

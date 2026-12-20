@@ -135,7 +135,7 @@ export function orderByClubPosition(fixturesHtml, players) {
 }
 
 export function matchHeader(match) {
-  return "⚽ **Real Madrid Starting XI vs " + escapeMarkdown(opponent(match)) + "**";
+  return "⚪ **Real Madrid Starting XI vs " + escapeMarkdown(opponent(match)) + "**";
 }
 
 export function formatLineup(match, players) {
@@ -201,7 +201,7 @@ export async function alreadyPosted(fetchPage, authorId, header, cutoff) {
     for (const message of page) {
       const time = new Date(message.timestamp);
       if (!Number.isFinite(time.getTime())) throw new Error("Discord returned an invalid message timestamp.");
-      if (time >= cutoff && message.author?.id === authorId && message.content?.split("\n")[0] === header) return true;
+      if (time >= cutoff && message.author?.id === authorId && message.content?.split("\n")[0].replace(/^⚽ /, "⚪ ") === header.replace(/^⚽ /, "⚪ ")) return true;
     }
     if (page.length < 100 || new Date(page.at(-1).timestamp) < cutoff) return false;
     before = page.at(-1).id;

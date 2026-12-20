@@ -102,7 +102,10 @@ test("HTTP bridge to mocked APIs, restart after lost Discord ACK, one post per p
     assert.ok(url.startsWith("https://discord.com/api/v10/"));
     if (url.endsWith("@me")) return Response.json({ id: config.applicationId, bot: true });
     if (url.endsWith(config.channel)) return Response.json({ id: config.channel, type: 0, name: "real-madrid👑", guild_id: config.guildId });
-    if (url.includes("limit=")) return Response.json([{ author: { id: "other" }, timestamp: new Date(now).toISOString() }]);
+    if (url.includes("limit=")) return Response.json(["🟡 **Al Nassr Starting XI vs Al Wasl**",
+      "🟡 **Full Time | Al Nassr 1–1 Al Wasl**"].map(content => ({
+      author: { id: config.applicationId }, timestamp: new Date(now).toISOString(), content,
+    })));
     posts.push(JSON.parse(opts.body));
     throw Error("Lost ACK");
   };
@@ -130,6 +133,7 @@ test("HTTP bridge to mocked APIs, restart after lost Discord ACK, one post per p
   assert.equal(searches, 4);
   assert.equal(posts.length, 2);
   for (const p of posts) {
+    assert.match(p.content.split("\n")[0], /^⚪ .*Real Madrid/);
     assert.equal(p.flags, 4);
     assert.deepEqual(p.allowed_mentions.parse, []);
     assert.equal(p.enforce_nonce, true);

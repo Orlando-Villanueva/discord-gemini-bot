@@ -25,7 +25,7 @@ test("prints one preview per confirmed Toronto match day, ahead of kickoff", () 
   const matches = confirmedFixtures(page, new Date("2026-12-13T14:00:00Z"));
   assert.equal(matches.length, 1);
   assert.equal(formatPreview(matches[0]), [
-    "⚽ **Matchday | Real Madrid vs Osasuna**",
+    "⚪ **Matchday | Real Madrid vs Osasuna**",
     "La Liga · Matchday 16 · Estadio Bernabéu",
     "**Kickoff** 3:00 PM ET · <t:1797192000:R>",
   ].join("\n"));
