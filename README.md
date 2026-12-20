@@ -120,4 +120,4 @@ production scheduled run and first live source. Simulated delivery is covered by
 ### Al Nassr candidate
 
 [Local replay and limitations](matchday/nassr/README.md) cover the disabled shared-channel pilot.
-Leave AL_NASSR_ENABLED off and AL_NASSR_SECRET unset. The alarm handler has no production route.
+Leave AL_NASSR_ENABLED off and AL_NASSR_SECRET unset. The production route also requires explicit AL_NASSR_SOURCE_APPROVAL after source permissions are established.

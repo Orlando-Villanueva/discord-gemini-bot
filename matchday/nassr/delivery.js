@@ -2,12 +2,12 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { alreadyPosted } from "../../src/matchday-lineup.js";
 import { reconcile, destination, enabled, namespace, next, tick } from "./pilot.js";
 import { afcUrl } from "./afc.js";
-import { readPair } from "./sources.js";
+
 import { minute } from "../fixture.js";
 
-// No registered route. The caller must supply an atomic durable store and explicit transport.
+// Production uses remote clock permits. Offline simulations supply their own store and transport.
 // The trigger provides no content, URLs, channel, time or fixture data.
-export async function handleAlarm({ authorization, env, store, transport, now = Date.now, lookup = readPair }) {
+export async function handleAlarm({ authorization, env, store, transport, now = Date.now, lookup, reserve = async () => true }) {
   const config = destination(env);
   const secret = env.AL_NASSR_SECRET;
   if (!enabled(config) || !secret || secret.length < 32 || secret === env.MATCHDAY_SECRET ||
@@ -64,6 +64,7 @@ export async function handleAlarm({ authorization, env, store, transport, now = 
   });
   if (!message) return "unverified";
   const { key, ...body } = message;
+  if (!await reserve()) return "denied";
   if (now() >= slot.at + (phase === "preview" ? 5 : 1) * minute) return "expired";
   await request(path + "/messages", { ...body, enforce_nonce: true,
     nonce: createHash("sha256").update(key).digest("hex").slice(0, 24) });
@@ -84,7 +85,7 @@ export function clockStore(storage) {
   };
 }
 
-// Unmounted. Even an authenticated caller cannot supply a payload or select a target.
+// Offline harness only. Even an authenticated caller cannot supply a payload or select a target.
 export async function alarmRequest(request, dependencies) {
   const url = new URL(request.url);
   if (url.pathname !== "/internal/al-nassr" || url.search || request.method !== "POST" || request.body)

@@ -31,6 +31,12 @@ function placement(row) {
 
 export function statusLine(rows) {
   const [a, b] = rows.map(placement);
+  if (a === "Ronaldo not in the squad" && b === a) {
+    const lists = rows.map(row => row.bench.map(n => n.trim().toLowerCase()).sort());
+    if (!same(...lists) || rows.some((row, i) => lists[i].some(n => !n || /unknown|tbd/i.test(n)) ||
+        new Set([...row.starters.map(n => n.toLowerCase()), ...lists[i]]).size !== 11 + lists[i].length))
+      return "**Ronaldo not in the starting XI**";
+  }
   if (a && a === b) return "**" + a + "**";
   if (rows.some(row => row.starters.some(name => /ronaldo|cr7/i.test(name)) ||
       row.ronaldo?.status === "starter")) return null;

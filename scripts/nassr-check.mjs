@@ -32,13 +32,14 @@ export function simulation(state, now, lookup) {
   return { authorization: "Bearer " + env.AL_NASSR_SECRET, env, store, transport, now, lookup, posts, room };
 }
 
-async function main(live) {
+async function main() {
+  if (process.argv.includes("--live")) throw Error("Public-page automation disabled pending source permissions");
   const cache = new Map();
   const pages = async (url, options) => {
-    if (!cache.has(url)) cache.set(url, live ? await fetch(url, options) : saved(url));
+    if (!cache.has(url)) cache.set(url, saved(url));
     return cache.get(url).clone();
   };
-  const checked = live ? Date.now() : Date.parse("2026-12-24T16:00Z");
+  const checked = Date.parse("2026-12-24T16:00Z");
   const pair = (id, phase) => readPair(id, phase, pages, () => checked);
   const rows = await pair("2683601", "preview");
   const state = { records: {} };
@@ -65,4 +66,4 @@ async function main(live) {
     console.log("With manually saved scorecard", verifiedText(f, phase, [a, historicalReport(phase, checked)], checked));
   }
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.includes("--live"));
+if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();

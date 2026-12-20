@@ -14,7 +14,7 @@ export function afcUrl(id) {
   return "https://www.the-afc.com/en/matches/afc-champions-league-elite/20262027/" + id;
 }
 
-export async function fetchPage(url, fetcher = fetch) {
+export async function fetchPage(url, fetcher) {
   const response = await fetcher(url, { redirect: "error", credentials: "omit", signal: AbortSignal.timeout(12000) });
   if (response.status !== 200 || !response.body || Number(response.headers.get("age")) > 600)
     throw Error("Source unavailable or stale");

@@ -47,7 +47,7 @@ function parse(row, now, primary) {
   return { id, at, home, away, competition: row.competition, stage, round };
 }
 
-function agree(rows, now) {
+export function agree(rows, now) {
   if (rows?.length !== 2) return null;
   const a = parse(rows[0], now, true);
   const b = parse(rows[1], now, false);

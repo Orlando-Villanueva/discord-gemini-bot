@@ -60,7 +60,7 @@ function incidents(main, base) {
   return events.sort((a, b) => parseInt(a.minute, 10) - parseInt(b.minute, 10));
 }
 
-export async function readPair(id, phase, fetcher = fetch, now = Date.now) {
+export async function readPair(id, phase, fetcher, now = Date.now) {
   const checked = now();
   const pages = await Promise.all([afcUrl(id), reportUrl(id)].map(url => fetchPage(url, fetcher)));
   const first = afc(pages[0], id, phase, checked);

@@ -80,3 +80,19 @@ test("previous meetings below the main scoreboard do not replace the upcoming fi
     new Response(await saved(url).text() + await saved("archive_264147.html").text().then(s => s.split("</script>")[1])) : saved(url);
   assert.equal((await readPair(id, "preview", fetcher))[1]?.utc, "2026-12-27T16:00:00Z");
 });
+
+test("one-match clock has no unverified XI wakes, no late posts and six bounded FT attempts", async () => {
+  const { pending, slots, kickoff } = await import("../matchday/nassr/window.js");
+  const state = { enabled: true, sent: {}, last: 0 };
+  const events = [];
+  for (let slot = pending(state, 0); slot; slot = pending(state, state.last)) {
+    state.last = slot.at;
+    events.push(slot.phase);
+  }
+  assert.deepEqual(events, ["preview", ...Array(6).fill("ft")]);
+  state.last = 0;
+  assert.equal(pending(state, kickoff).phase, "ft");
+  assert.equal(pending(state, slots.at(-1).at + 60000), null);
+  state.sent.ft = true;
+  assert.equal(pending(state, kickoff), null);
+});

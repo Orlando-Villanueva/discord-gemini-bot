@@ -166,3 +166,11 @@ test("verified goal count ignores shootouts and namesakes and retains both teams
   for (const r of rows) for (const goal of r.goals) goal.player = { ...player, fullName: "Another Ronaldo" };
   assert.doesNotMatch(tick(schedule(), config, room, ft, rows).content, /Cristiano Ronaldo ·/);
 });
+
+test("mismatched complete benches cannot establish absence", () => {
+  const rows = samples("confirmed_xi", xi).map((r, i) => ({
+    ...r, bench: [i ? "Sample First" : "Sample Second"], benchConfirmed: true, completeSquad: true,
+    ronaldo: { ...player, status: "absent" },
+  }));
+  assert.match(tick(schedule(), config, room, xi, rows).content, /not in the starting XI/);
+});
