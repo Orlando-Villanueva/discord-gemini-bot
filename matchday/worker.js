@@ -1,3 +1,4 @@
+import { reservePreview, confirmPreview } from "./preview.js";
 import { DurableObject } from "cloudflare:workers";
 import { admit, begin, claim, fresh, nextSlot } from "./plan.js";
 
@@ -25,7 +26,7 @@ export class MatchdayClock extends DurableObject {
     const id = req.headers.get("x-job");
     const phase = req.headers.get("x-phase");
     const step = req.headers.get("x-step");
-    const input = path === "/admit" || (path === "/claim" && ["verify", "move"].includes(step))
+    const input = ["/preview", "/preview-confirm", "/admit"].includes(path) || (path === "/claim" && ["verify", "move"].includes(step))
       ? await req.json() : null;
     return this.ctx.storage.transaction(async (tx) => {
       const now = Date.now();
@@ -35,7 +36,12 @@ export class MatchdayClock extends DurableObject {
         s = fresh(now);
         await save(tx, s, now);
       } else if (!s) return deny();
-      else if (path === "/stop") {
+      else if (path === "/preview" || path === "/preview-confirm") {
+        const decision = path === "/preview" ? reservePreview(s, input, now) : confirmPreview(s, input, now);
+        if (decision === "scheduled") await save(tx, s, now);
+        else await tx.put("state", s);
+        return Response.json({ decision });
+      } else if (path === "/stop") {
         s.enabled = false;
         s.job = null;
         await save(tx, s, now);

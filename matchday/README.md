@@ -2,6 +2,12 @@
 
 This candidate builds from 18d9e31 and adapts the two-source checks and one-shot permits from 3ac9eb5. Do not apply both patches. The existing preview, Discord interaction URL and slash commands stay in place. No new Laravel scheduled command.
 
+## Preview recovery
+
+After the existing 09:00 America/Toronto preview succeeds, the Node command offers the authenticated clock a structured club fixture. No second club request or Discord text parsing is involved. A fresh, unambiguous same-day lead outside the final 85 minutes may reserve one organizer lookup per Toronto day. The clock skips already scheduled games. The organizer must independently supply the matching ordered teams, competition and UTC kickoff, plus a valid stage and leg. Conflicts and uncertain evidence leave the schedule unchanged. Existing XI and FT evidence checks still apply.
+
+Deploy the Worker before the Node change. No new secrets or schedules are needed. The recovery limit is one additional hosted search plus model tokens per eligible match day. A timeout consumes the reservation. Check the “Matchday preview handoff” decision in application logs. The independent lookup can still miss a listing. Run node scripts/matchday-smoke.mjs --preview to simulate a discovery miss and recovery locally.
+
 ## Operation
 
 A single SQLite Durable Object schedules its first discovery two seconds after arming, then at 08:00 UTC on subsequent UTC days. The next alarm is written before network I/O. A daily refresh inside an active match window does not interrupt that match. There is no continuous worker or idle HTTP heartbeat. No discovery replay on an ambiguous timeout. A failed daily refresh can miss a new game, but it does not drop an already verified pending fixture. Lineup and full-time posts still require their own fresh corroboration.

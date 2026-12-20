@@ -20,6 +20,15 @@ export function fixture(value) {
   if (!value || value.team !== "men-first" || !Object.hasOwn(stages, value.competition)) return null;
   const { team, competition, round, leg, home, away, kickoffUTC } = value;
   if (!stages[competition].includes(round) || !(legs(value) ? [1, 2] : [0]).includes(leg)) return null;
+  const pair = timedPair(value);
+  if (!pair) return null;
+  const { opponent, at } = pair;
+  const season = new Date(at).getUTCFullYear() - Number(new Date(at).getUTCMonth() < 6);
+  const id = [season, competition, round, leg, fold(home), fold(away)].join(":");
+  return { id, team, competition, round, leg, home, away, kickoffUTC, at, opponent };
+}
+
+export function timedPair({ home, away, kickoffUTC }) {
   if ((home === madrid) === (away === madrid)) return null;
   const opponent = home === madrid ? away : home;
   if (typeof opponent !== "string" || !/^[\p{L}][\p{L}\d '’-]{1,44}$/u.test(opponent) ||
@@ -27,7 +36,5 @@ export function fixture(value) {
   if (typeof kickoffUTC !== "string" || !/^20\d\d-\d\d-\d\dT\d\d:\d\d:00Z$/.test(kickoffUTC)) return null;
   const at = Date.parse(kickoffUTC);
   if (!Number.isFinite(at) || new Date(at).toISOString() !== kickoffUTC.replace("Z", ".000Z")) return null;
-  const season = new Date(at).getUTCFullYear() - Number(new Date(at).getUTCMonth() < 6);
-  const id = [season, competition, round, leg, fold(home), fold(away)].join(":");
-  return { id, team, competition, round, leg, home, away, kickoffUTC, at, opponent };
+  return { opponent, at };
 }

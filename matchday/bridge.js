@@ -47,10 +47,16 @@ export async function run(phase, config, permit, fetcher = fetch, now = Date.now
     const candidate = await readCalendar(fetcher, now()).catch(() =>
       search(phase, independent, config.openai.apiKey, fetcher, null, now()));
     if (!candidate || candidate.at <= now() + 85 * minute || candidate.at > now() + 7 * day ||
-        !await permit("second")) return "waiting";
+        !await permit("second")) {
+      console.log("Matchday discover", !candidate ? "missing-lead" : "window-or-permit");
+      return "waiting";
+    }
     const confirmed = await search(phase, [authority[candidate.competition]], config.openai.apiKey, fetcher, candidate, now());
     if (!confirmed || confirmed.id !== candidate.id || confirmed.at !== candidate.at ||
-        confirmed.home !== candidate.home || confirmed.away !== candidate.away) return "unverified";
+        confirmed.home !== candidate.home || confirmed.away !== candidate.away) {
+      console.log("Matchday discover", confirmed ? "organizer-conflict" : "organizer-unverified");
+      return "unverified";
+    }
     return await permit("admit", confirmed) ? "scheduled" : "rejected";
   }
   const a = await search(phase, official, config.openai.apiKey, fetcher, f, now());

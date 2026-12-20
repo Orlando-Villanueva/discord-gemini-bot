@@ -15,6 +15,7 @@ const game = { team: "men-first", competition: "ucl", round: "league", leg: 0, h
   kickoffUTC: "2030-12-11T20:00:00Z" };
 const phases = [];
 const posts = [];
+const preview = process.argv.includes("--preview");
 const move = process.argv.includes("--move");
 let moved = false;
 let searches = 0;
@@ -46,6 +47,7 @@ const fetcher = async (url, opts) => {
       status: change ? "changed" : lookup ? "scheduled" : { xi: "confirmed_xi", ft: "ft" }[phase],
       confirmation: "XI titular", starters: Array.from("ABCDEFGHIJK", (v, i) => ({ name: "Test " + v, shirt: primary ? i + 1 : -1 })),
       homeGoals: 0, awayGoals: 0, homePens: -1, awayPens: -1, goals: [], outcome: "unknown" };
+    if (preview && searches === 1) m.status = "unknown";
     return Response.json({ status: "completed", output: [
       { type: "web_search_call", status: "completed", action: { type: "search", sources: [{ type: "url", url: source }] } },
       { type: "message", status: "completed", content: [{ type: "output_text", text: JSON.stringify(m) }] },
@@ -56,7 +58,7 @@ const fetcher = async (url, opts) => {
   if (url.endsWith(channel)) return Response.json({ id: channel, guild_id: config.guildId, type: 0, name: "real-madrid👑" });
   if (url.includes("limit=")) return Response.json([{ author: { id: "other" }, timestamp: new Date(now).toISOString() }]);
   posts.push(JSON.parse(opts.body));
-  return Response.json({});
+  return Response.json({ id: "mock" });
 };
 const channel = "2".repeat(18);
 const config = { publicKey: "ab".repeat(32), applicationId: "1".repeat(18), guildId: "3".repeat(18),
@@ -74,9 +76,10 @@ function start(fast) {
     .replace("const now = Date.now();", "const now = this.simTime = nextSlot(s, this.simTime ?? 0).at;")
     .replace("Math.max(now + 1000, next.at)", 'Date.now() + (next.phase === "discover" && state.discovered ? 60000 : 1400)')
     .replace('"X-Job": job.id', '"X-Test-Time": String(job.started), "X-Job": job.id');
+  if (preview && fast) source = source.replace("2030-12-11T09:", "2030-12-11T14:");
   return new Miniflare({
     modules: [{ type: "ESModule", path: "matchday/worker.js", contents: source },
-      { type: "ESModule", path: "matchday/plan.js" }, { type: "ESModule", path: "matchday/fixture.js" }],
+      { type: "ESModule", path: "matchday/preview.js" }, { type: "ESModule", path: "matchday/plan.js" }, { type: "ESModule", path: "matchday/fixture.js" }],
     compatibilityDate: "2026-12-01", durableObjectsPersist: storage,
     durableObjects: { CLOCK: { className: "MatchdayClock", useSQLite: true } },
     bindings: { MATCHDAY_SECRET: secret },
@@ -98,10 +101,20 @@ try {
   const initial = await (await call("/arm")).json();
   assert.ok(initial.enabled);
   assert.deepEqual(await (await call("/arm")).json(), initial);
+  if (preview) {
+    await new Promise(resolve => setTimeout(resolve, 2400));
+    assert.equal((await (await call("/status")).json()).active, null);
+    const { handoff } = await import("../matchday/handoff.js");
+    const matches = [{ id: "123", home: game.home, away: game.away, competition: "Champions League",
+      matchday: "6", kickoff: new Date(game.kickoffUTC) }];
+    const check = () => handoff(matches, now, { MATCHDAY_SECRET: secret, MATCHDAY_CLOCK: origin, OPENAI_API_KEY: "mock" }, fetcher);
+    assert.equal(await check(), "scheduled");
+    assert.equal(await check(), "already-scheduled");
+  }
   await new Promise((resolve) => setTimeout(resolve, move ? 8000 : 6500));
   assert.deepEqual(phases, move ? ["discover", "xi", "xi", "ft"] : ["discover", "xi", "ft"]);
   assert.equal(calendars, move ? 2 : 1);
-  assert.equal(searches, move ? 7 : 5);
+  assert.equal(searches, (move ? 7 : 5) + Number(preview));
   assert.equal(posts.length, 2);
   assert.match(posts[0].content, /Starting XI vs Arsenal/);
   assert.match(posts[1].content, /Arsenal 0–0 Real Madrid/);
