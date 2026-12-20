@@ -1,3 +1,4 @@
+import { handoff } from "../matchday/handoff.js";
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
 import { escapeMarkdown, MessageFlags } from "discord.js";
@@ -55,7 +56,14 @@ export function confirmedFixtures(html, now) {
     if (!/^\d{1,16}$/.test(fixture.id) || !home || !away || !competition) {
       throw new Error("A confirmed Real Madrid fixture is missing match details.");
     }
+    const prior = matches.get(fixture.id);
+    const ambiguous = !Array.isArray(fixture.squad.tag) || fixture.isAcademy === true ||
+      !/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$/.test(fixture.dateTime) ||
+      kickoff.toISOString() !== fixture.dateTime.replace(/:00Z$/, ":00.000Z") ||
+      prior && (prior.ambiguous || prior.kickoff.getTime() !== kickoff.getTime() ||
+        prior.home !== home || prior.away !== away || prior.competition !== competition || prior.matchday !== fixture.week);
     matches.set(fixture.id, {
+      ...(ambiguous ? { ambiguous: true } : {}),
       id: fixture.id, kickoff, home, away, competition,
       matchday: fixture.week,
       venue: fixture.venue?.name,
@@ -105,14 +113,14 @@ async function postPreviews(matches) {
     throw new Error("The match-day destination is not a text channel in the configured server.");
   }
   for (const match of matches) {
-    const message = await discordRequest(`/channels/${channelId}/messages`, token, {
+    await discordRequest(`/channels/${channelId}/messages`, token, {
       content: formatPreview(match),
       flags: MessageFlags.SuppressEmbeds,
       allowed_mentions: { parse: [] },
       nonce: `matchday-${match.id}`,
       enforce_nonce: true,
     });
-    console.log(`Match-day preview posted to #${channel.name} (message ${message.id}).`);
+    console.log("Match-day preview posted.");
   }
 }
 
@@ -146,6 +154,7 @@ async function main(args) {
   }
   if (send) {
     await postPreviews(matches);
+    console.log("Matchday preview handoff", await handoff(matches, now.getTime()));
   } else {
     console.log(matches.map(formatPreview).join("\n\n"));
   }

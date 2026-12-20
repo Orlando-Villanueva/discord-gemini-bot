@@ -16,6 +16,9 @@ const fields = {
 function discoveryQuery(f) {
   const row = " Extract both teams in home-away order and Spain local HH:mm in listing. Normalize club names including Real. Return scheduled only with explicit date and time, otherwise unknown.";
   if (!f) return "Find the NEXT confirmed match within seven days from a dated Spanish sports schedule or report." + row;
+  if (f.clubId) return "Find the organizer's dated match listing for " + competitions[f.competition] + " " +
+    f.home + " vs " + f.away + " today in Toronto. Verify the round and leg independently. " +
+    "Use unknown if the stage or leg is ambiguous. Do not use a publication date." + row;
   const round = { R64: "treintaidosavos", R32: "dieciseisavos", R16: "octavos", QF: "cuartos", SF: "semifinal", final: "final" };
   const month = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric", timeZone: "Europe/Madrid" }).format(f.at);
   return "Independently verify the organizer's current schedule. Search in Spanish for fechas horarios y televisiones " +
