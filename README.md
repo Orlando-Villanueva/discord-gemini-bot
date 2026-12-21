@@ -116,3 +116,65 @@ message. Read-only dry run is `node src/copa-draw.js` during a check window;
 it can use OpenAI but never calls Discord. The draw still needs an observed
 production scheduled run and first live source. Simulated delivery is covered by
 `node --test test/copa-draw.test.js`.
+
+## Spoiler-free movie countdowns
+
+Both movies default to off. The standalone job uses Radar's bot identity and an explicitly
+configured text channel. It never reads a webhook or falls back to a sports channel.
+
+| Movie and date source | Toronto release | First post | Enable flag |
+| --- | --- | --- | --- |
+| [Avengers: Secret Wars](https://digital.abcaudio.com/news/disney-pushes-back-release-dates-next-two-avengers-movies) | Dec 17, 2027 | Jan 17, 2027 | `SECRET_WARS_ENABLED` |
+| [Spider-Man: Beyond the Spider-Verse](https://www.sonypicturesanimation.com/projects/films/spider-man-beyond-spider-verse/) | Jun 18, 2027 | Jan 18, 2027 | `SPIDER_VERSE_ENABLED` |
+
+Preview any Toronto date, including disabled movies, without credentials or network calls.
+Use an ISO timestamp with an explicit offset or Z. The preview ignores the delivery hour.
+
+```sh
+npm run movies -- --at=2027-01-17T09:00:00-05:00
+npm run movies -- --at=2027-01-18T09:00:00-05:00
+npm run movies -- --at=2027-06-17T09:00:00-04:00
+npm run movies -- --at=2027-06-18T09:00:00-04:00
+npm run movies -- --at=2027-12-17T09:00:00-05:00
+```
+
+Each film gets its own message. Calendar months precede release on the same day of the month.
+Extra marks at 80/70/60/50 days and 6/5/4 weeks skip dates within three days inclusive of
+that film's month marks. Both schedules therefore omit 60 days and 4 weeks.
+Daily posts run from 21 days through release inclusive. No late catch-up.
+
+In `src/movies.js`, each movie has its own `logo` and `posters` map. To replace the logo
+for one existing milestone, set that movie's `posters["YYYY-MM-DD"]` to the reviewed
+official HTTPS image URL for that Toronto date. A slot creates no new post. Keep the first
+post logo-only. Use only spoiler-free studio art. Leave unapproved slots empty. The title
+and date remain visible as text if the image cannot render. Set the logo to null for text only.
+
+### Activation after destination confirmation and release approval
+
+1. Confirm the movie text channel belongs to the existing Radar guild. If it belongs to
+   another guild, stop here. Changing the shared guild setting affects sports and commands.
+   Verify Radar has View Channel, Send Messages
+   and Embed Links there. The countdown does not read history. Verify `DISCORD_CLIENT_ID`,
+   `DISCORD_TOKEN` and `DISCORD_GUILD_ID` for Radar. Set `DISCORD_MOVIE_CHANNEL_ID` explicitly.
+2. After approval, provision the separate movie Worker with its own SQLite Durable Object.
+   Run `npx wrangler deploy --config movies/wrangler.jsonc`, then
+   `npx wrangler secret put MOVIE_LEDGER_SECRET --config movies/wrangler.jsonc` with a new
+   random 32-byte hex secret. The Worker rejects requests without a configured secret.
+   Put the same value in Radar's secret settings and set `MOVIE_LEDGER_URL` to the Worker's
+   HTTPS origin. Never reuse the matchday Worker, secret or storage. All movie jobs must
+   share one namespace. Preserve it across releases and never reset it for retries.
+3. Release Radar with both movie flags false. On one Laravel Cloud app scheduler add
+   a separate UTC job with cron `0,15,30,45 13,14 * * *` and command
+   `node src/movies.js --send`. Leave sports jobs untouched. Only 09:00–09:59
+   America/Toronto is eligible. Never combine `--at` with `--send`.
+4. Set `SECRET_WARS_ENABLED=true` and independently set `SPIDER_VERSE_ENABLED=true` when
+   ready. Enabling mid-hour makes today's due posts eligible on the next run.
+   Verify scheduled logs. Set either flag back to false to pause that movie.
+
+The Worker atomically reserves each movie ID and Toronto date before Discord receives
+the request. A successful send records its message ID. Edits, deletions and unrelated
+messages cannot affect retries. Preflight failures and explicit Discord rejections
+(400, 401, 403, 404, 429) allow another attempt within the hour if no reservation remains.
+After an ambiguous error (including timeout or 5xx), a crash or a lost acknowledgment,
+the reservation stays pending. This can miss a post. Check Discord and logs for
+“delivery unconfirmed” and avoid manual replays. No automatic backfill.

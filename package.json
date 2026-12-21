@@ -13,7 +13,8 @@
     "register": "node src/register-commands.js",
     "matchday": "node src/matchday-preview.js",
     "lineup": "node src/matchday-lineup.js",
-    "test": "node --test"
+    "test": "node --test",
+    "movies": "node src/movies.js"
   },
   "dependencies": {
     "discord.js": "^14.22.1",
