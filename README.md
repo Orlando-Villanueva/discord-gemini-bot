@@ -122,16 +122,18 @@ production scheduled run and first live source. Simulated delivery is covered by
 Both movies default to off. The standalone job uses Radar's bot identity and an explicitly
 configured text channel. It never reads a webhook or falls back to a sports channel.
 
-| Movie and date source | Toronto release | First post | Enable flag |
+| Movie and date source | Toronto release | First scheduled date from Dec 23, 2026 | Enable flag |
 | --- | --- | --- | --- |
-| [Avengers: Secret Wars](https://digital.abcaudio.com/news/disney-pushes-back-release-dates-next-two-avengers-movies) | Dec 17, 2027 | Jan 17, 2027 | `SECRET_WARS_ENABLED` |
-| [Spider-Man: Beyond the Spider-Verse](https://www.sonypicturesanimation.com/projects/films/spider-man-beyond-spider-verse/) | Jun 18, 2027 | Jan 18, 2027 | `SPIDER_VERSE_ENABLED` |
+| [Avengers: Secret Wars](https://digital.abcaudio.com/news/disney-pushes-back-release-dates-next-two-avengers-movies) | Dec 17, 2027 | Jan 1, 2027 | `SECRET_WARS_ENABLED` |
+| [Spider-Man: Beyond the Spider-Verse](https://www.sonypicturesanimation.com/projects/films/spider-man-beyond-spider-verse/) | Jun 18, 2027 | Dec 25, 2026 | `SPIDER_VERSE_ENABLED` |
 
 Preview any Toronto date, including disabled movies, without credentials or network calls.
 Use an ISO timestamp with an explicit offset or Z. The preview ignores the delivery hour.
 
 ```sh
-npm run movies -- --at=2027-01-17T09:00:00-05:00
+npm run movies -- --at=2026-12-25T09:00:00-05:00
+npm run movies -- --at=2027-01-01T09:00:00-05:00
+npm run movies -- --at=2027-03-17T09:00:00-04:00
 npm run movies -- --at=2027-01-18T09:00:00-05:00
 npm run movies -- --at=2027-06-17T09:00:00-04:00
 npm run movies -- --at=2027-06-18T09:00:00-04:00
@@ -139,8 +141,10 @@ npm run movies -- --at=2027-12-17T09:00:00-05:00
 ```
 
 Each film gets its own message. Calendar months precede release on the same day of the month.
-Extra marks at 80/70/60/50 days and 6/5/4 weeks skip dates within three days inclusive of
-that film's month marks. Both schedules therefore omit 60 days and 4 weeks.
+Extra day marks run every 25 days from 350 to 100, then every 10 days from 90 to 50,
+then at 6, 5, and 4 weeks. When a day or week mark falls on a calendar-month mark,
+combine both labels in one message for that film (for example, `9 months / 275 days` on
+March 17 for Secret Wars). Neighboring dates remain separate.
 Daily posts run from 21 days through release inclusive. No late catch-up.
 
 In `src/movies.js`, each movie has its own `logo` and `posters` map. To replace the logo

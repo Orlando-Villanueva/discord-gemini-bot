@@ -9,13 +9,13 @@ const guild = "11111111111111111";
 const channel = "22222222222222222";
 const morning = () => new Date("2027-06-17T13:00Z");
 
-for (const [movie, first, count, skip60, skip28] of [
-  [avengers, "2027-01-17", 38, "2027-10-18", "2027-11-19"],
-  [spider, "2027-01-18", 32, "2027-04-19", "2027-05-21"],
+for (const [movie, first, count, firstDay] of [
+  [avengers, "2027-01-01", 51, 350],
+  [spider, "2026-12-25", 39, 175],
 ]) {
   test(movie.title + " calendar", () => {
     const marks = new Map();
-    for (let time = Date.parse("2026-12-01"); time < Date.parse("2028-02-01"); time += 86400000) {
+    for (let time = Date.parse("2026-12-23"); time < Date.parse("2028-02-01"); time += 86400000) {
       const date = new Date(time).toISOString().slice(0, 10);
       const label = milestone(movie, date);
       if (label) marks.set(date, label);
@@ -23,21 +23,48 @@ for (const [movie, first, count, skip60, skip28] of [
     assert.equal(marks.size, count);
     assert.equal([...marks.keys()][0], first);
     assert.equal([...marks.keys()].at(-1), movie.release);
-    assert.equal(marks.has(skip60), false);
-    assert.equal(marks.has(skip28), false);
-    for (let month = 1; month <= movie.months; month++) {
-      const date = "2027-" + String(month).padStart(2, "0") + first.slice(-3);
-      const remaining = movie.months - month + 1;
-      assert.equal(marks.get(date), remaining === 1 ? "One month" : remaining + " months");
+    assert.equal(marks.get(first), firstDay + " days");
+    const dateAt = (days) => new Date(Date.parse(movie.release) - days * 86400000).toISOString().slice(0, 10);
+    for (let days = firstDay; days >= 100; days -= 25) {
+      assert.ok(marks.get(dateAt(days)).split(" / ").includes(days + " days"));
     }
-    const extra = [...marks.values()].slice(0, -22).filter((label) => !label.includes("month"));
-    assert.deepEqual(extra, ["80 days", "70 days", "50 days", "6 weeks", "5 weeks"]);
+    for (let days = 90; days >= 50; days -= 10) {
+      assert.ok(marks.get(dateAt(days)).split(" / ").includes(days + " days"));
+    }
+    for (const days of [42, 35, 28]) assert.ok(marks.get(dateAt(days)).split(" / ").includes(days / 7 + " weeks"));
+    for (let n = 1; n <= movie.months; n++) {
+      const mark = new Date(movie.release);
+      mark.setUTCMonth(mark.getUTCMonth() - n);
+      assert.ok(marks.get(mark.toISOString().slice(0, 10)).split(" / ").includes(n === 1 ? "One month" : n + " months"));
+    }
     for (let n = 0; n <= 21; n++) {
-      const date = new Date(Date.parse(movie.release) - n * 86400000).toISOString().slice(0, 10);
+      const date = dateAt(n);
       assert.equal(marks.get(date), ({ 21: "Three weeks", 14: "Two weeks", 7: "One week", 1: "Tomorrow", 0: "In theaters today" })[n] ?? n + " days");
+    }
+    for (const days of [351, 349, 101, 99, 89, 49, 41, 27, 22, -1]) {
+      assert.equal(milestone(movie, dateAt(days)), undefined);
     }
   });
 }
+
+test("same-date marks combine for one movie; neighboring marks remain separate", () => {
+  assert.equal(milestone(avengers, "2027-03-17"), "9 months / 275 days");
+  assert.equal(milestone(avengers, "2027-02-17"), "10 months");
+  assert.equal(milestone(avengers, "2027-02-20"), "300 days");
+  assert.equal(milestone(spider, "2027-01-18"), "5 months");
+  assert.equal(milestone(spider, "2027-01-19"), "150 days");
+});
+
+test("combined Toronto milestone keeps one movie/date nonce across retries", async (t) => {
+  const { request, posts } = setup(t);
+  for (const time of ["12:59", "13:00", "13:15"]) {
+    await runMovies(["--send"], () => new Date("2027-03-17T" + time + "Z"), request);
+    assert.equal(posts.length, time === "12:59" ? 0 : 1);
+  }
+  assert.match(posts[0].content, /9 months \/ 275 days/);
+  assert.equal(posts[0].nonce, "secret-wars-2027-03-17");
+  assert.equal(posts[0].embeds[0].image.url, avengers.logo);
+});
 
 test("poster choice is scoped to one date and movie, with text fallback", () => {
   const movie = { ...spider, posters: { "2027-06-17": "https://example.org/poster.jpg" } };
@@ -174,7 +201,7 @@ test("ambiguous HTTP errors and lost acknowledgments retain reservations", async
 
 test("Toronto boundaries, no backfill or simulated sends", async (t) => {
   const { request, posts } = setup(t);
-  for (const when of ["2027-01-17T13:59Z", "2027-01-17T15:00Z", "2027-01-19T14:00Z", "2027-12-18T14:00Z"]) {
+  for (const when of ["2027-01-17T13:59Z", "2027-01-17T15:00Z", "2027-01-20T14:00Z", "2027-12-18T14:00Z"]) {
     await runMovies(["--send"], () => new Date(when), request);
   }
   await assert.rejects(runMovies(["--send", "--at=2027-01-17T14:00Z"], morning, request));
