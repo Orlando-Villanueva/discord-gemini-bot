@@ -49,16 +49,16 @@ export function milestone(movie, date) {
     return labels[days] ?? days + " days";
   }
 
-  let nearMonth = false;
+  const labels = [];
   for (let n = 1; n <= movie.months; n++) {
     const mark = new Date(release);
     mark.setUTCMonth(mark.getUTCMonth() - n);
-    if (today === mark.getTime()) return n === 1 ? "One month" : n + " months";
-    if (Math.abs(today - mark) <= 3 * dayMs) nearMonth = true;
+    if (today === mark.getTime()) labels.push(n === 1 ? "One month" : n + " months");
   }
-  if (nearMonth) return;
-  if ([80, 70, 60, 50].includes(days)) return days + " days";
-  if ([42, 35, 28].includes(days)) return days / 7 + " weeks";
+  if ((days >= 100 && days <= 350 && days % 25 === 0)
+    || (days >= 50 && days <= 90 && days % 10 === 0)) labels.push(days + " days");
+  if ([42, 35, 28].includes(days)) labels.push(days / 7 + " weeks");
+  return labels.length ? labels.join(" / ") : undefined;
 }
 
 export function payload(movie, date, label) {
