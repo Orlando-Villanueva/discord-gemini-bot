@@ -96,4 +96,9 @@ test("uses earlier Radar posts to avoid duplicates, not other senders or old mat
   assert.equal(await alreadyPosted(async () => [{ ...message, author: { id: "other" } }], "radar", header, cutoff), false);
   assert.equal(await alreadyPosted(async () => [{ ...message, timestamp: "2026-12-08T19:00:00Z" }], "radar", header, cutoff), false);
   await assert.rejects(alreadyPosted(async () => [], "radar", header, cutoff), /cannot rule out a duplicate/);
+  await assert.rejects(alreadyPosted(async () => [], "radar", header, cutoff, { verifyEmpty: async () => false }),
+    /cannot rule out a duplicate/);
+  assert.equal(await alreadyPosted(async () => [], "radar", header, cutoff, { verifyEmpty: async () => true }), false);
+  await assert.rejects(alreadyPosted(async () => null, "radar", header, cutoff, { verifyEmpty: async () => true }),
+    /cannot rule out a duplicate/);
 });

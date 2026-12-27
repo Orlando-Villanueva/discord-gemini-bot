@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, provider } from "../nassr/feed.js";
 import { validate } from "../nassr/evidence.js";
-import { render } from "../nassr/bridge.js";
+import { PermissionFlagsBits } from "discord.js";
+import { canReadEmptyHistory, render } from "../nassr/bridge.js";
 import { next, advance, NassrClock } from "../nassr/clock.js";
 
 const date = "2027-01-01";
@@ -126,4 +127,32 @@ test("daily discovery cannot replace a live XI job near the scan boundary", () =
   assert.equal(advance(s, now).kind, "xi");
   assert.equal(advance(s, now + 500), null);
   assert.ok(next(s, now).at >= now + 60000);
+});
+
+
+test("empty Discord history requires effective view, history and send permissions", () => {
+  const { ViewChannel, ReadMessageHistory, SendMessages, Administrator } = PermissionFlagsBits;
+  const required = ViewChannel | ReadMessageHistory | SendMessages;
+  const bot = { id: "bot" };
+  const member = { user: { id: "bot" }, roles: ["role"] };
+  const room = { guild_id: "guild", permission_overwrites: [] };
+  const role = (id, permissions) => ({ id, permissions: permissions.toString() });
+  const roles = [role("guild", ViewChannel | SendMessages), role("role", ReadMessageHistory)];
+  const overwrite = (id, type, allow = 0n, deny = 0n) => ({ id, type, allow: allow.toString(), deny: deny.toString() });
+  assert.equal(canReadEmptyHistory(room, bot, member, roles), true);
+  assert.equal(canReadEmptyHistory(room, bot, member, roles.slice(0, 1)), false);
+  assert.equal(canReadEmptyHistory(room, bot, member, [role("guild", ViewChannel), role("role", SendMessages)]), false);
+  assert.equal(canReadEmptyHistory({ ...room, permission_overwrites: [overwrite("guild", 0, 0n, ReadMessageHistory)] }, bot, member, roles), false);
+  assert.equal(canReadEmptyHistory({ ...room, permission_overwrites: [
+    overwrite("guild", 0, 0n, ReadMessageHistory), overwrite("role", 0, ReadMessageHistory),
+  ] }, bot, member, roles), true);
+  assert.equal(canReadEmptyHistory({ ...room, permission_overwrites: [
+    overwrite("bot", 1, 0n, ReadMessageHistory),
+  ] }, bot, member, roles), false);
+  assert.equal(canReadEmptyHistory({ ...room, permission_overwrites: [
+    overwrite("bot", 1, 0n, required),
+  ] }, bot, member, [role("guild", 0n), role("role", Administrator)]), true);
+  assert.equal(canReadEmptyHistory({ guild_id: "guild" }, bot, member, roles), false);
+  assert.equal(canReadEmptyHistory(room, bot, { ...member, user: { id: "other" } }, roles), false);
+  assert.equal(canReadEmptyHistory(room, bot, member, [role("guild", required), { id: "role", permissions: "bad" }]), false);
 });

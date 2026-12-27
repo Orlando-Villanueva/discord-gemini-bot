@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
+import { PermissionFlagsBits } from "discord.js";
 import { origin } from "../nassr/clock.js";
 import { createInteractionServer } from "../src/server.js";
 
@@ -34,7 +35,8 @@ async function run(scenario) {
   const fetcher = async (url, opts) => {
     if (url.startsWith(origin + "/")) return mf.dispatchFetch(url, { ...opts, redirect: "manual" });
     if (url.startsWith("https://soccer.highlightly.net/matches?")) {
-      const data = url.includes("homeTeamId") ? [fixture] : [];
+      const current = scenario === "changed" && searches ? { ...fixture, date: "2027-01-01T16:15:00Z" } : fixture;
+      const data = url.includes("homeTeamId") ? [current] : [];
       return Response.json({ data, pagination: { totalCount: data.length } });
     }
     if (url === "https://soccer.highlightly.net/lineups/42") return Response.json({
@@ -57,11 +59,24 @@ async function run(scenario) {
     }
     discord++;
     const route = "https://discord.com/api/v10/channels/" + channel;
-    if (url === route) return Response.json({ guild_id: guildId, id: channel, type: 0, name: "test-chat" });
+    if (url === route) return Response.json({ guild_id: guildId, id: channel, type: 0,
+      name: scenario === "renamed" && searches ? "renamed-test" : "test-chat", permission_overwrites: [] });
+    if (url === "https://discord.com/api/v10/guilds/" + guildId + "/members/" + config.applicationId)
+      return Response.json({ user: { id: config.applicationId }, roles: [] });
+    if (url === "https://discord.com/api/v10/guilds/" + guildId + "/roles") {
+      const { ViewChannel, ReadMessageHistory, SendMessages } = PermissionFlagsBits;
+      const allowed = scenario !== "empty-no-permission" && !(scenario === "empty-permission-revoked" && searches);
+      return Response.json([{ id: guildId,
+        permissions: (ViewChannel | SendMessages | (allowed ? ReadMessageHistory : 0n)).toString() }]);
+    }
     if (url === "https://discord.com/api/v10/users/@me") return Response.json({ bot: true, id: config.applicationId });
-    if (url === route + "/messages?limit=100") return Response.json([{ timestamp: new Date(now).toISOString(),
-      author: { id: config.applicationId }, content: scenario === "duplicate" ?
-        "🟡 **Al Nassr vs Al Hilal | Al Nassr Starting XI**" : "Other" }]);
+    if (url === route + "/messages?limit=100") {
+      if (scenario.startsWith("empty")) return Response.json([]);
+      const duplicate = scenario === "duplicate" || (scenario === "late-duplicate" && searches);
+      return Response.json([{ timestamp: new Date(now).toISOString(),
+        author: { id: config.applicationId }, content: duplicate ?
+          "🟡 **Al Nassr vs Al Hilal | Al Nassr Starting XI**" : "Other" }]);
+    }
     if (url === route + "/messages" && opts.method === "POST") {
       posts.push(JSON.parse(opts.body));
       if (scenario === "lost") throw Error("Lost acknowledgement");
@@ -95,7 +110,8 @@ async function run(scenario) {
             calls++;
             const headers = Object.fromEntries(req.headers);
             const r = await send(headers);
-            const expected = calls === 1 ? 204 : scenario === "predicted" ? 422 : scenario === "lost" ? 503 : 204;
+            const expected = calls === 1 ? 204 : ["predicted", "changed"].includes(scenario) ? 422 :
+              ["lost", "renamed", "empty-no-permission", "empty-permission-revoked"].includes(scenario) ? 503 : 204;
             assert.equal(r.status, expected);
             assert.equal((await send(headers)).status, 409);
             if (calls === 2) resolve();
@@ -107,10 +123,16 @@ async function run(scenario) {
       assert.equal((await call("arm")).status, 204);
       await Promise.race([done, new Promise((_, fail) => setTimeout(() => fail(Error("timeout")), 8000).unref())]);
       const state = await (await call("status")).json();
-      assert.equal(!!state.record.done, scenario !== "predicted");
-      assert.equal(searches, scenario === "duplicate" ? 0 : 1);
+      if (scenario === "changed") {
+        assert.equal(state.fixture, null);
+        assert.equal(state.next.kind, "discover");
+        assert.equal(state.next.at, now + 60000);
+      } else {
+        assert.equal(!!state.record.done, !["predicted", "renamed", "empty-no-permission", "empty-permission-revoked"].includes(scenario));
+      }
+      assert.equal(searches, ["duplicate", "empty-no-permission"].includes(scenario) ? 0 : 1);
       if (env.NASSR_TEST_MODE === "dry-run") assert.equal(discord, 0);
-      assert.equal(posts.length, ["starter", "absent", "lost"].includes(scenario) ? 1 : 0);
+      assert.equal(posts.length, ["starter", "absent", "lost", "empty"].includes(scenario) ? 1 : 0);
       if (posts.length) {
         assert.ok(posts[0].enforce_nonce);
         assert.deepEqual(posts[0].allowed_mentions.parse, []);
@@ -123,5 +145,5 @@ async function run(scenario) {
     } finally { active.close(); }
   } finally { await mf?.dispose(); if (app.listening) app.close(); }
 }
-for (const scenario of ["dry-run", "predicted", ...(channel && guildId ? ["starter", "absent", "duplicate", "lost"] : [])])
+for (const scenario of ["dry-run", "predicted", ...(channel && guildId ? ["starter", "absent", "duplicate", "lost", "empty", "empty-no-permission", "empty-permission-revoked", "renamed", "late-duplicate", "changed"] : [])])
   await run(scenario);

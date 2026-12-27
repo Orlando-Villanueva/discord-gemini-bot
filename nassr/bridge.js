@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { PermissionFlagsBits } from "discord.js";
 import { alreadyPosted } from "../src/matchday-lineup.js";
 import { provider } from "./feed.js";
 import { confirm } from "./evidence.js";
@@ -20,6 +21,39 @@ export function render(f, xi, sources) {
   ].join("\n");
 }
 
+// Discord may return an empty history for a bot without Read Message History.
+// Only treat an empty first page as readable after checking effective permissions.
+export function canReadEmptyHistory(room, bot, member, roles) {
+  const bits = value => {
+    if (typeof value !== "string" || !/^\d+$/.test(value)) throw Error("Invalid permission data");
+    return BigInt(value);
+  };
+  if (!Array.isArray(roles) || !Array.isArray(member?.roles) || member.user?.id !== bot.id ||
+      !Array.isArray(room.permission_overwrites)) return false;
+  const roleIds = new Set([room.guild_id, ...member.roles]);
+  const relevant = roles.filter(role => roleIds.has(role.id));
+  if (new Set(relevant.map(role => role.id)).size !== roleIds.size) return false;
+  try {
+    let permissions = relevant.reduce((all, role) => all | bits(role.permissions), 0n);
+    if (permissions & PermissionFlagsBits.Administrator) return true;
+    const apply = ({ allow, deny }) => { permissions = (permissions & ~bits(deny)) | bits(allow); };
+    const everyone = room.permission_overwrites.find(w => w.type === 0 && w.id === room.guild_id);
+    if (everyone) apply(everyone);
+    let allow = 0n, deny = 0n;
+    for (const w of room.permission_overwrites) {
+      if (w.type === 0 && w.id !== room.guild_id && roleIds.has(w.id)) {
+        allow |= bits(w.allow);
+        deny |= bits(w.deny);
+      }
+    }
+    permissions = (permissions & ~deny) | allow;
+    const individual = room.permission_overwrites.find(w => w.type === 1 && w.id === bot.id);
+    if (individual) apply(individual);
+    const required = PermissionFlagsBits.ViewChannel | PermissionFlagsBits.ReadMessageHistory | PermissionFlagsBits.SendMessages;
+    return (permissions & required) === required;
+  } catch { return false; }
+}
+
 async function roomCheck(config, channel, f, fetcher) {
   const path = "/channels/" + channel;
   const request = async (route, body) => {
@@ -36,9 +70,17 @@ async function roomCheck(config, channel, f, fetcher) {
       room.type !== 0 || room.name !== "test-chat") throw Error("Wrong destination");
   const seen = await alreadyPosted(async before => {
     const rows = await request(path + "/messages?limit=100" + (before ? "&before=" + before : ""));
-    if (rows.some(r => r.author?.id === bot.id && !r.content)) throw Error("Incomplete history");
+    if (!Array.isArray(rows) || rows.some(r => r.author?.id === bot.id && !r.content)) throw Error("Incomplete history");
     return rows;
-  }, bot.id, header(f), new Date(f.at - 12 * 3600000));
+  }, bot.id, header(f), new Date(f.at - 12 * 3600000), {
+    verifyEmpty: async () => {
+      const [member, roles] = await Promise.all([
+        request("/guilds/" + config.guildId + "/members/" + bot.id),
+        request("/guilds/" + config.guildId + "/roles"),
+      ]);
+      return canReadEmptyHistory(room, bot, member, roles);
+    },
+  });
   if (seen) return null;
   return async content => {
     const message = await request(path + "/messages", {
@@ -96,17 +138,26 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
       if (!xi || !live()) return end(422);
       // The provider grid alone cannot prove confirmation. Keep non-search slots free.
       if (![45, 15].includes(job.offset) || env.NASSR_TEST_SEARCH !== "true" || !config.openai?.apiKey) return end(204);
-      const send = mode === "test-chat" ? await roomCheck(config, channel, f, fetcher) : null;
-      if (mode === "test-chat" && !send) {
+      if (mode === "test-chat" && !(await roomCheck(config, channel, f, fetcher))) {
         await permit("duplicate");
         return end(204);
       }
       if (!live() || !await permit("search")) return end(409);
       const sources = await confirm(f, xi, config.openai.apiKey, fetcher, now);
-      if (!sources || !live() || !await same() || JSON.stringify(await feed.lineup(f)) !== JSON.stringify(xi)) return end(422);
+      if (!sources || !live()) return end(422);
+      if (!await same()) {
+        await permit("changed");
+        return end(422);
+      }
+      if (JSON.stringify(await feed.lineup(f)) !== JSON.stringify(xi)) return end(422);
       const content = render(f, xi, sources);
       if (content.length > 1900 || content.includes("@") || !live()) return end(422);
-      if (!await permit("reserve") || !live()) return end(409);
+      const send = mode === "test-chat" ? await roomCheck(config, channel, f, fetcher) : null;
+      if (mode === "test-chat" && !send) {
+        await permit("duplicate");
+        return end(204);
+      }
+      if (!live() || !await permit("reserve") || !live()) return end(409);
       if (send) await send(content);
       console.log("Nassr test", f.id, send ? "sent" : "dry-run confirmed");
       return end(204);

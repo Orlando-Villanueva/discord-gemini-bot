@@ -191,11 +191,11 @@ async function findOfficialXi(match, now) {
   return null;
 }
 
-export async function alreadyPosted(fetchPage, authorId, header, cutoff) {
+export async function alreadyPosted(fetchPage, authorId, header, cutoff, { verifyEmpty } = {}) {
   let before;
   for (let i = 0; i < 5; i++) {
     const page = await fetchPage(before);
-    if (!Array.isArray(page) || (i === 0 && !page.length)) {
+    if (!Array.isArray(page) || (i === 0 && !page.length && !(verifyEmpty && await verifyEmpty()))) {
       throw new Error("Discord history is empty or unavailable; cannot rule out a duplicate.");
     }
     for (const message of page) {
