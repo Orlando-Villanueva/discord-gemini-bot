@@ -182,3 +182,12 @@ messages cannot affect retries. Preflight failures and explicit Discord rejectio
 After an ambiguous error (including timeout or 5xx), a crash or a lost acknowledgment,
 the reservation stays pending. This can miss a post. Check Discord and logs for
 “delivery unconfirmed” and avoid manual replays. No automatic backfill.
+
+### Al Nassr test channel
+
+The [Al Nassr release guide](nassr/README.md) covers the separate clock and
+`/internal/nassr-test` callback. Defaults are off. `NASSR_TEST_MODE` selects off,
+dry-run or test-chat. `NASSR_TEST_CHANNEL_ID` must match the approved guild and
+test channel. `NASSR_TEST_SEARCH` enables at most two paid searches per fixture.
+Store `HIGHLIGHTLY_API_KEY` and the dedicated shared `NASSR_TEST_SECRET` as secrets.
+No Madrid or movie scheduling changes are needed.
