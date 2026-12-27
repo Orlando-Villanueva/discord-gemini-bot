@@ -1,0 +1,158 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixture, provider } from "../nassr/feed.js";
+import { validate } from "../nassr/evidence.js";
+import { PermissionFlagsBits } from "discord.js";
+import { canReadEmptyHistory, render } from "../nassr/bridge.js";
+import { next, advance, NassrClock } from "../nassr/clock.js";
+
+const date = "2027-01-01";
+const at = Date.parse(date + "T16:30:00Z");
+const now = at - 45 * 60000;
+const row = { id: 1364257606, date: new Date(at).toISOString(), round: "Regular Season - 17",
+  league: { id: 262041, season: 2026, name: "Pro League" }, state: { description: "Not started" },
+  homeTeam: { id: 2501873, name: "Al-Nassr" }, awayTeam: { id: 2495916, name: "Al-Hilal Saudi" } };
+const f = fixture(row, date, now);
+const xi = [..."ABCDEFGHIJK"].map((letter, i) => ({ id: i + 1, number: i + 1, name: "Test " + letter }));
+
+test("Riyadh home and away discovery verifies ID, season, round, kickoff and competition", async () => {
+  assert.equal(f.competition, "Saudi Pro League");
+  assert.equal(f.away, "Al Hilal");
+  assert.equal(f.at, at);
+  const away = { ...row, awayTeam: row.homeTeam, homeTeam: row.awayTeam };
+  const feed = provider("fake", async url => Response.json(url.includes("awayTeamId") ?
+    { data: [away], pagination: { totalCount: 1 } } : { data: [], pagination: { totalCount: 0 } }));
+  assert.equal((await feed.discover(now)).away, "Al Nassr");
+  for (const patch of [{ state: { description: "Postponed" } }, { homeTeam: row.awayTeam },
+    { round: "Regular Season - 35" }, { league: { ...row.league, id: 1 } }, { date: "2027-01-02T16:30:00Z" },
+    { homeTeam: { ...row.homeTeam, name: "Al Nassr Women" } }])
+    assert.equal(fixture({ ...row, ...patch }, date, now), null);
+  assert.equal(fixture(row, date, at), null);
+  assert.equal(fixture({ ...row, round: "League Phase - 3", league: { id: 15251, season: 2026,
+    name: "AFC Champions League" } }, date, now).competition, "AFC Champions League Elite");
+  assert.equal(fixture({ ...row, round: "Final", league: { id: 703710, season: 2026,
+    name: "Super Cup" } }, date, now).stage, "cup");
+});
+
+test("only complete provider lineups with separate substitutes and unambiguous identity", async () => {
+  const team = { id: 2501873, initialLineup: [xi.slice(0, 1), xi.slice(1, 5), xi.slice(5, 9), xi.slice(9)],
+    formation: "4-4-2", substitutes: [] };
+  const run = patch => provider("fake", async () => Response.json({ homeTeam: { ...team, ...patch },
+    awayTeam: row.awayTeam })).lineup(f);
+  assert.deepEqual(await run({}), xi);
+  for (const patch of [{ predicted: true }, { id: 1 }, { formation: "4-5-1" }, { substitutes: [xi[0]] },
+    { initialLineup: [[{ ...xi[0], name: "Ronaldo" }], ...team.initialLineup.slice(1)] }])
+    assert.equal(await run(patch), null);
+});
+
+const report = { home: f.home, away: f.away, competition: f.competition, status: "confirmed_xi",
+  kickoffUTC: date + "T16:30:00Z", publishedUTC: date + "T15:35:00Z", label: "Our XI",
+  starters: xi.map(p => ({ name: p.name, shirt: p.number })), source: "https://www.alnassr.sa/fixture/derby" };
+function raw(...reports) {
+  return { status: "completed", output: [
+    { type: "web_search_call", status: "completed", action: { type: "search",
+      sources: reports.map(r => ({ type: "url", url: r.source })) } },
+    { type: "message", status: "completed", content: [{ type: "output_text", text: JSON.stringify({ reports }) }] },
+  ] };
+}
+test("fresh club confirmation or two independent publishers must match all eleven", () => {
+  assert.deepEqual(validate(raw(report), f, xi, now), [report.source]);
+  const a = { ...report, label: "Confirmed line-ups", source: "https://goal.com/test/first" };
+  const b = { ...a, source: "https://espn.com/test/second" };
+  assert.equal(validate(raw(a), f, xi, now), null);
+  assert.equal(validate(raw(a, a), f, xi, now), null);
+  assert.deepEqual(validate(raw(a, b), f, xi, now), [a.source, b.source]);
+  const uncited = raw(report);
+  uncited.output[0].action.sources = [];
+  assert.equal(validate(uncited, f, xi, now), null);
+  for (const patch of [{ label: "Predicted XI" }, { status: "predicted" }, { home: "Elsewhere" },
+    { competition: "Other" }, { source: "https://alnassr.sa.evil.invalid/match/report" },
+    { publishedUTC: date + "T11:35:00Z" }, { kickoffUTC: date + "T17:30:00Z" },
+    { starters: report.starters.slice(1) }, { starters: Array(11).fill(report.starters[0]) }])
+    assert.equal(validate(raw({ ...report, ...patch }), f, xi, now), null);
+  assert.equal(validate(raw(report), f, xi, at), null);
+});
+
+test("only starting XI status changes tone", () => {
+  const plain = render(f, xi, [report.source]);
+  assert.match(plain, /\nRonaldo is not starting\n/);
+  assert.doesNotMatch(plain, /injur|bench|not playing/i);
+  const starting = [{ id: 140868, name: "Cristiano Ronaldo" }, ...xi.slice(1)];
+  assert.match(render(f, starting, [report.source]), /\*\*Cristiano Ronaldo starts\*\*/);
+});
+
+test("no late, morning or postmatch delivery and stop after permanent reservation", () => {
+  const s = { enabled: true, last: 0, scan: at + 3600000, fixture: f, records: {} };
+  assert.equal(next(s, at - 5 * 3600000).offset, 80);
+  assert.equal(next(s, now).offset, 45);
+  assert.equal(next(s, now + 60000).offset, 30);
+  assert.equal(next(s, at).kind, "discover");
+  s.records[f.key] = { done: true };
+  assert.equal(next(s, now).kind, "discover");
+  s.enabled = false;
+  assert.equal(next(s, now), null);
+});
+
+test("clock survives restart, caps searches and rejects duplicate, stopped and late jobs", async () => {
+  const token = "a".repeat(36);
+  const state = { enabled: true, last: 0, scan: Date.now() + 86400000, records: { [f.key]: { searches: 0 } } };
+  const create = () => new NassrClock({ storage: { transaction: fn => fn({
+    get: () => structuredClone(state), put: (_, value) => Object.assign(state, value),
+    setAlarm() {}, deleteAlarm() {},
+  }) } }, {});
+  const call = async p => (await create().fetch(new Request("https://example.com/" + p,
+    { method: "POST", headers: { "x-job": token } }))).status;
+  const job = { at: Date.now(), token, kind: "xi", fixture: { ...f, at: Date.now() + 3600000 }, offset: 45 };
+  for (const offset of [45, 15]) {
+    state.job = { ...job, offset };
+    assert.equal(await call("claim"), 200);
+    assert.equal(await call("claim"), 409);
+    assert.equal(await call("search"), 204);
+    assert.equal(await call("search"), 409);
+  }
+  assert.equal(await call("reserve"), 204);
+  assert.equal(await call("reserve"), 409);
+  assert.equal(state.records[f.key].done, true);
+  state.records[f.key].done = false;
+  state.job = { ...job, claimed: true };
+  assert.equal(await call("search"), 409);
+  state.job = { ...job, at: Date.now() - 61000 };
+  assert.equal(await call("claim"), 409);
+  assert.equal(await call("stop"), 204);
+  assert.equal(await call("claim"), 409);
+});
+
+test("daily discovery cannot replace a live XI job near the scan boundary", () => {
+  const s = { enabled: true, scan: now - 30000, fixture: f, records: {}, last: 0 };
+  assert.equal(advance(s, now).kind, "xi");
+  assert.equal(advance(s, now + 500), null);
+  assert.ok(next(s, now).at >= now + 60000);
+});
+
+
+test("empty Discord history requires effective view, history and send permissions", () => {
+  const { ViewChannel, ReadMessageHistory, SendMessages, Administrator } = PermissionFlagsBits;
+  const required = ViewChannel | ReadMessageHistory | SendMessages;
+  const bot = { id: "bot" };
+  const member = { user: { id: "bot" }, roles: ["role"] };
+  const room = { guild_id: "guild", permission_overwrites: [] };
+  const role = (id, permissions) => ({ id, permissions: permissions.toString() });
+  const roles = [role("guild", ViewChannel | SendMessages), role("role", ReadMessageHistory)];
+  const overwrite = (id, type, allow = 0n, deny = 0n) => ({ id, type, allow: allow.toString(), deny: deny.toString() });
+  assert.equal(canReadEmptyHistory(room, bot, member, roles), true);
+  assert.equal(canReadEmptyHistory(room, bot, member, roles.slice(0, 1)), false);
+  assert.equal(canReadEmptyHistory(room, bot, member, [role("guild", ViewChannel), role("role", SendMessages)]), false);
+  assert.equal(canReadEmptyHistory({ ...room, permission_overwrites: [overwrite("guild", 0, 0n, ReadMessageHistory)] }, bot, member, roles), false);
+  assert.equal(canReadEmptyHistory({ ...room, permission_overwrites: [
+    overwrite("guild", 0, 0n, ReadMessageHistory), overwrite("role", 0, ReadMessageHistory),
+  ] }, bot, member, roles), true);
+  assert.equal(canReadEmptyHistory({ ...room, permission_overwrites: [
+    overwrite("bot", 1, 0n, ReadMessageHistory),
+  ] }, bot, member, roles), false);
+  assert.equal(canReadEmptyHistory({ ...room, permission_overwrites: [
+    overwrite("bot", 1, 0n, required),
+  ] }, bot, member, [role("guild", 0n), role("role", Administrator)]), true);
+  assert.equal(canReadEmptyHistory({ guild_id: "guild" }, bot, member, roles), false);
+  assert.equal(canReadEmptyHistory(room, bot, { ...member, user: { id: "other" } }, roles), false);
+  assert.equal(canReadEmptyHistory(room, bot, member, [role("guild", required), { id: "role", permissions: "bad" }]), false);
+});
