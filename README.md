@@ -58,7 +58,7 @@ npm start
 2. Check `GET /health` on that address. An unsigned `POST /interactions` should return HTTP `401`.
 3. Set **Interactions Endpoint URL** to `https://<test-host>/interactions`. Discord validates it with a signed PING request. Use a separate test application by default. For an approved test on an existing app, save its endpoint value first and restore it after the test.
 4. Set `DISCORD_GUILD_ID` to the test server and run `npm run register`. Run `/ping` and `/ask` with and without search. Check that Discord shows the loading state promptly and that search replies include a clickable source.
-5. With Message Content Intent enabled, run **Ask About Message** on a test message. Check that the reply stays private. Verify both AI commands work in a second channel when using server-wide access, and that requests from DMs and other servers are denied.
+5. Run **Ask About Message** on a test message or a link preview. Check that the reply stays private. The context-menu payload provides selected message content even when a later GET is redacted; this does not need Message Content Intent. Verify both AI commands work in a second channel when using server-wide access, and that requests from DMs and other servers are denied.
 
 ## Laravel Cloud
 
@@ -84,7 +84,7 @@ Set the sleep interval longer than the background reply window. The model reques
 
 ## Privacy and cost
 
-The bot submits the question, and the selected Discord message context when requested, to OpenAI with response storage disabled via `store: false`. Discord attachment URLs are included as text. Requests with search enabled can use OpenAI's hosted web search. Keep credentials and real Discord identifiers out of source control.
+The bot submits the question, and the selected Discord message context when requested, to OpenAI with response storage disabled via `store: false`. Selected message text, embed descriptions, fields and attachment links are included. Up to two eligible Discord-hosted images are passed for model vision. Other attachments are linked, not read. A bounded in-memory snapshot of the selected message expires with the five-minute modal or is consumed on submission; a successful Discord message lookup is still required. If the server restarts before submission and the lookup is redacted, reopen the action. No channel history is collected. Requests with search enabled can use OpenAI's hosted web search. Keep credentials and real Discord identifiers out of source control.
 
 ## Automatic matchday clock
 
