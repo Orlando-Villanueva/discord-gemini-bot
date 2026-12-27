@@ -6,6 +6,7 @@ import {
   InteractionResponseType,
   InteractionType,
   MessageFlags,
+  PermissionFlagsBits,
   TextInputStyle,
 } from "discord.js";
 import {
@@ -18,7 +19,7 @@ import {
 } from "./format-reply.js";
 import { generateModelReply } from "./openai.js";
 import { snapshotMessage } from "./message-snapshots.js";
-import { FOLLOW_UP_BUTTON, FOLLOW_UP_MODAL, followUpUnavailable } from "./follow-up.js";
+import { FOLLOW_UP_BUTTON, FOLLOW_UP_MODAL, SHARE_ANSWER_BUTTON, followUpUnavailable } from "./follow-up.js";
 
 const DISCORD_API = "https://discord.com/api/v10";
 const MODAL_LIFETIME_SECONDS = 5 * 60;
@@ -133,7 +134,7 @@ function routeFollowUp(config, interaction, history, channelId, isButton) {
     return { response: messageResponse("This form has expired. Click Follow up again.") };
   }
 
-  const parent = history.get(id, interaction.guild_id, channelId);
+  const parent = history.get(id, interaction.guild_id, channelId, interaction.member.user.id);
   const prompt = isButton ? "" : modalInput(interaction, "instruction");
   const unavailable = followUpUnavailable(parent, prompt);
   if (unavailable) {
@@ -182,10 +183,10 @@ function routeFollowUp(config, interaction, history, channelId, isButton) {
     return { response: messageResponse("Enter a follow-up question and set web search to yes or no.") };
   }
 
-  return { response: deferResponse(false), job: { prompt, useSearch: search === "yes", channelId, parent } };
+  return { response: deferResponse(Boolean(parent.ownerId)), job: { prompt, useSearch: search === "yes", channelId, parent, isPrivate: Boolean(parent.ownerId) } };
 }
 
-function followUpComponents(id) {
+function followUpComponents(id, shareable = false) {
   return [{
     type: ComponentType.ActionRow,
     components: [{
@@ -193,8 +194,44 @@ function followUpComponents(id) {
       style: ButtonStyle.Secondary,
       label: "Follow up",
       custom_id: `${FOLLOW_UP_BUTTON}${id}`,
-    }],
+    }, ...(shareable ? [{
+      type: ComponentType.Button,
+      style: ButtonStyle.Secondary,
+      label: "Share with channel",
+      custom_id: `${SHARE_ANSWER_BUTTON}${id}`,
+    }] : [])],
   }];
+}
+
+function canShareInChannel(interaction) {
+  const isThread = [10, 11, 12].includes(interaction.channel?.type);
+  const required = PermissionFlagsBits.ViewChannel |
+    (isThread ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages);
+  const has = value => {
+    if (typeof value !== "string" || !/^\d+$/.test(value)) return false;
+    const bits = BigInt(value);
+    return Boolean(bits & PermissionFlagsBits.Administrator) || (bits & required) === required;
+  };
+  return has(interaction.member?.permissions) && has(interaction.app_permissions);
+}
+
+function routeShare(interaction, history, channelId) {
+  const id = interaction.data.custom_id.slice(SHARE_ANSWER_BUTTON.length);
+  const owner = interaction.member.user.id;
+  const snapshot = history.get(id, interaction.guild_id, channelId, owner);
+  if (!snapshot?.ownerId || !snapshot.shareChunks?.length) {
+    return { response: messageResponse("This private answer is unavailable to share. Ask Radar again.") };
+  }
+  if (!canShareInChannel(interaction)) {
+    return { response: messageResponse("You and Radar need permission to send messages in this channel.") };
+  }
+  if (!/^\d{17,20}$/.test(interaction.id) || !interaction.token) {
+    return { response: messageResponse("Invalid share request.") };
+  }
+  const shareChunks = history.reserveShare(id, interaction.guild_id, channelId, owner, interaction.id);
+  if (!shareChunks) return { response: messageResponse("This answer has already been shared or a share is in progress.") };
+  // A fresh public response, never a visibility change to the private interaction.
+  return { response: deferResponse(false), job: { channelId, shareChunks, shareSourceId: id } };
 }
 
 export function routeInteraction(config, interaction, history, snapshots) {
@@ -217,7 +254,8 @@ export function routeInteraction(config, interaction, history, snapshots) {
     type === InteractionType.ModalSubmit && data?.custom_id?.startsWith(MESSAGE_MODAL_PREFIX);
   const isFollowUpButton = type === InteractionType.MessageComponent && data?.custom_id?.startsWith(FOLLOW_UP_BUTTON);
   const isFollowUpModal = type === InteractionType.ModalSubmit && data?.custom_id?.startsWith(FOLLOW_UP_MODAL);
-  if (!isAsk && !isMessageCommand && !isMessageModal && !isFollowUpButton && !isFollowUpModal) {
+  const isShareButton = type === InteractionType.MessageComponent && data?.custom_id?.startsWith(SHARE_ANSWER_BUTTON);
+  if (!isAsk && !isMessageCommand && !isMessageModal && !isFollowUpButton && !isFollowUpModal && !isShareButton) {
     return { response: messageResponse("This interaction is no longer available.") };
   }
 
@@ -230,6 +268,8 @@ export function routeInteraction(config, interaction, history, snapshots) {
   if (config.channelId && channelId !== config.channelId) {
     return { response: messageResponse("This command is only available in the configured private channel.") };
   }
+
+  if (isShareButton) return routeShare(interaction, history, channelId);
 
   if (isFollowUpButton || isFollowUpModal) {
     return routeFollowUp(config, interaction, history, channelId, isFollowUpButton);
@@ -317,12 +357,41 @@ export async function completeInteraction(config, interaction, job, fetcher, his
     data: { content, components, flags: MessageFlags.SuppressEmbeds, allowed_mentions: ALLOWED_MENTIONS },
   });
 
+  // Sharing uses the text already displayed privately, with a fresh public
+  // conversation containing only the shared content, not earlier private prompts.
+  if (job.shareChunks) {
+    const visible = job.shareChunks.join("\n\n");
+    history.save(interaction.id, interaction.guild_id, job.channelId, undefined,
+      "Discuss this publicly shared Radar answer.", visible, false);
+    let published = false;
+    try {
+      await editResponse(job.shareChunks[0], job.shareChunks.length === 1 ? followUpComponents(interaction.id) : undefined);
+      published = true;
+      for (const [index, content] of job.shareChunks.slice(1).entries()) {
+        await discordRequest(fetcher, webhook, {
+          method: "POST", data: { content, allowed_mentions: ALLOWED_MENTIONS,
+            flags: MessageFlags.SuppressEmbeds,
+            ...(index === job.shareChunks.length - 2 ? { components: followUpComponents(interaction.id) } : {}) },
+        });
+      }
+    } catch (error) {
+      history.remove(interaction.id);
+      // A definitive rejection of the initial write permits the owner to retry.
+      // Keep the reservation on any ambiguous acknowledgement or partial share.
+      if (!published && [400, 401, 403, 404, 405, 413, 422, 429].includes(error.status)) {
+        history.releaseShare(job.shareSourceId, interaction.guild_id, job.channelId, interaction.member.user.id, interaction.id);
+      }
+      throw error;
+    }
+    return;
+  }
+
   let context;
   let reply;
+  let prompt = job.prompt;
+  let images = [];
   try {
     let message;
-    let prompt = job.prompt;
-    let images = [];
     if (job.messageId) {
       const response = await discordRequest(fetcher, `/channels/${job.channelId}/messages/${job.messageId}`, {
         botToken: config.discordToken,
@@ -359,25 +428,33 @@ export async function completeInteraction(config, interaction, job, fetcher, his
 
   const prefix = context ? `${context}\n\n` : "";
   const chunks = chunkForDiscord(reply.text, 1900 - prefix.length);
-  const components = job.isPrivate ? undefined : followUpComponents(interaction.id);
-  if (components) {
-    history.save(interaction.id, interaction.guild_id, job.channelId, job.parent, job.prompt, reply.text, job.useSearch);
-  }
+  const visibleChunks = [prefix + chunks[0], ...chunks.slice(1)];
+  // Private history retains the selected context and eligible image references for
+  // the owner only; shared history is created separately from visible text.
+  const historyPrompt = images.length ? [{ type: "input_text", text: prompt },
+    ...images.map(image_url => ({ type: "input_image", image_url, detail: "high" }))] : prompt;
+  const ownerId = job.isPrivate ? interaction.member.user.id : undefined;
+  history.save(interaction.id, interaction.guild_id, job.channelId, job.parent,
+    historyPrompt, reply.text, job.useSearch, { ownerId, shareChunks: job.isPrivate ? visibleChunks : undefined });
+  const saved = history.get(interaction.id, interaction.guild_id, job.channelId, interaction.member.user.id);
+  const components = followUpComponents(interaction.id, Boolean(saved?.shareChunks?.length));
   try {
-    await editResponse(`${prefix}${chunks[0]}`, components);
+    // For a multipart private response, show share only after the complete
+    // answer has been delivered. Existing public /ask buttons remain unchanged.
+    await editResponse(visibleChunks[0], !job.isPrivate || visibleChunks.length === 1 ? components : undefined);
+    for (const [index, content] of visibleChunks.slice(1).entries()) {
+      await discordRequest(fetcher, webhook, {
+        method: "POST",
+        data: {
+          content,
+          allowed_mentions: ALLOWED_MENTIONS,
+          flags: MessageFlags.SuppressEmbeds | (job.isPrivate ? MessageFlags.Ephemeral : 0),
+          ...(job.isPrivate && index === visibleChunks.length - 2 ? { components } : {}),
+        },
+      });
+    }
   } catch (error) {
     history.remove(interaction.id);
     throw error;
-  }
-
-  for (const content of chunks.slice(1)) {
-    await discordRequest(fetcher, webhook, {
-      method: "POST",
-      data: {
-        content,
-        allowed_mentions: ALLOWED_MENTIONS,
-        flags: MessageFlags.SuppressEmbeds | (job.isPrivate ? MessageFlags.Ephemeral : 0),
-      },
-    });
   }
 }

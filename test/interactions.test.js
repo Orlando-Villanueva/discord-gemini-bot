@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { MessageFlags } from "discord.js";
+import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { createInteractionServer } from "../src/server.js";
 import { createFollowUpHistory, followUpUnavailable } from "../src/follow-up.js";
 
@@ -321,7 +321,7 @@ test("selected context-menu content survives Discord redaction and includes the 
   assert.equal(model.data.store, false);
   assert.equal(model.data.tools, undefined);
   assert.match(edit.data.content, /Flags are not proof/);
-  assert.equal(edit.data.components, undefined);
+  assert.deepEqual(edit.data.components[0].components.map(b => b.label), ["Follow up", "Share with channel"]);
 });
 
 test("embed-only messages are accepted and a deleted or inaccessible message is never sent to the model", async t => {
@@ -357,4 +357,165 @@ test("redacted cross-instance lookup asks the user to reopen instead of making a
   await signedRequest(receiver, submitAbout(modal));
   await waitForCalls(calls, 2);
   assert.match(calls[1].data.content, /Open Ask About Message again/);
+});
+
+
+test("private follow-up retains selected message and question, but only for its owner", async t => {
+  const calls = [];
+  const url = await startServer(t, async (endpoint, request) => {
+    calls.push({ endpoint, data: request.body && JSON.parse(request.body) });
+    if (endpoint.includes("/channels/")) return Response.json({ content: "", attachments: [], embeds: [] });
+    return endpoint.includes("api.openai.com") ? modelResult("Private response.") : Response.json({});
+  });
+  const modal = await (await signedRequest(url, messageCommand)).json();
+  await signedRequest(url, submitAbout(modal));
+  await waitForCalls(calls, 3);
+  const button = calls[2].data.components[0].components[0];
+  const click = { type: 3, data: { custom_id: button.custom_id } };
+  const other = { user: { id: "100000000000000019" } };
+  const denied = await (await signedRequest(url, { ...click, member: other })).json();
+  assert.equal(denied.data.flags, MessageFlags.Ephemeral);
+  assert.match(denied.data.content, /expired/);
+  const followup = await (await signedRequest(url, click)).json();
+  assert.equal(followup.type, 9);
+  const submit = { id: "100000000000000011", type: 5, data: { custom_id: followup.data.custom_id,
+    components: [{ component: { custom_id: "instruction", value: "Explain further" } },
+      { component: { custom_id: "search", value: "no" } }] } };
+  assert.equal((await (await signedRequest(url, { ...submit, member: other })).json()).type, 4);
+  assert.deepEqual(await (await signedRequest(url, submit)).json(), { type: 5, data: { flags: 64 } });
+  await waitForCalls(calls, 5);
+  const input = calls[3].data.input;
+  assert.match(input[0].content, /Test \*message\*/);
+  assert.match(input[0].content, /Explain this claim/);
+  assert.equal(input[1].content, "Private response.");
+  assert.equal(input[2].content, "Explain further");
+  assert.deepEqual(calls[4].data.components[0].components.map(b => b.label), ["Follow up", "Share with channel"]);
+});
+
+test("sharing is owner-only and permission checked; public followers receive only the shared answer", async t => {
+  const calls = [];
+  const url = await startServer(t, async (endpoint, request) => {
+    calls.push({ endpoint, data: request.body && JSON.parse(request.body) });
+    if (endpoint.includes("/channels/")) return Response.json({ content: "", attachments: [], embeds: [] });
+    return endpoint.includes("api.openai.com") ? modelResult("Answer safe to share.") : Response.json({});
+  });
+  const modal = await (await signedRequest(url, messageCommand)).json();
+  const submit = submitAbout(modal);
+  submit.data.components[0].component.value = "Private question, do not include in shared history";
+  await signedRequest(url, submit);
+  await waitForCalls(calls, 3);
+  const privateReply = calls[2].data.content;
+  const share = calls[2].data.components[0].components.find(b => b.label === "Share with channel");
+  const permission = (PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages).toString();
+  const member = { user: { id: userId }, permissions: permission };
+  const click = { id: "100000000000000012", type: 3, member, app_permissions: permission,
+    data: { custom_id: share.custom_id } };
+  for (const denied of [
+    { ...click, member: { ...member, user: { id: "100000000000000019" } } },
+    { ...click, member: { ...member, permissions: "0" } },
+    { ...click, app_permissions: "0" },
+    { ...click, channel: { id: "100000000000000020" } },
+  ]) {
+    const response = await (await signedRequest(url, denied)).json();
+    assert.equal(response.type, 4);
+    assert.equal(response.data.flags, MessageFlags.Ephemeral);
+  }
+  assert.equal(calls.length, 3);
+  assert.deepEqual(await (await signedRequest(url, click)).json(), { type: 5 });
+  await waitForCalls(calls, 4);
+  assert.equal(calls[3].data.content, privateReply);
+  assert.equal(calls[3].data.flags, MessageFlags.SuppressEmbeds);
+  assert.deepEqual(calls[3].data.allowed_mentions, { parse: [] });
+  assert.deepEqual(calls[3].data.components[0].components.map(b => b.label), ["Follow up"]);
+  const repeated = await (await signedRequest(url, { ...click, id: "100000000000000013" })).json();
+  assert.match(repeated.data.content, /already been shared/);
+  assert.equal(calls.length, 4);
+
+  const otherMember = { user: { id: "100000000000000019" }, permissions: permission };
+  const button = calls[3].data.components[0].components[0];
+  const followup = await (await signedRequest(url, { type: 3, member: otherMember,
+    data: { custom_id: button.custom_id } })).json();
+  assert.equal(followup.type, 9);
+  const further = { type: 5, id: "100000000000000014", member: otherMember, data: {
+    custom_id: followup.data.custom_id, components: [
+      { component: { custom_id: "instruction", value: "What does it mean?" } },
+      { component: { custom_id: "search", value: "no" } },
+    ],
+  } };
+  assert.deepEqual(await (await signedRequest(url, further)).json(), { type: 5 });
+  await waitForCalls(calls, 6);
+  assert.equal(calls[4].data.input[1].content, privateReply);
+  assert.doesNotMatch(JSON.stringify(calls[4].data.input), /Private question, do not include in shared history/);
+});
+
+test("private multipart answers show share only on the final chunk and publish the exact same text", async t => {
+  const calls = [];
+  const url = await startServer(t, async (endpoint, request) => {
+    calls.push({ endpoint, data: request.body && JSON.parse(request.body) });
+    if (endpoint.includes("/channels/")) return Response.json({ content: "", attachments: [], embeds: [] });
+    return endpoint.includes("api.openai.com") ? modelResult("Long answer. ".repeat(350)) : Response.json({});
+  });
+  const modal = await (await signedRequest(url, messageCommand)).json();
+  await signedRequest(url, submitAbout(modal));
+  // Three displayed chunks (lookup and model first).
+  await waitForCalls(calls, 5);
+  assert.equal(calls[2].data.components, undefined);
+  assert.equal(calls[3].data.components, undefined);
+  const last = calls[4].data;
+  assert.equal(last.flags, MessageFlags.SuppressEmbeds | MessageFlags.Ephemeral);
+  const share = last.components[0].components.find(b => b.label === "Share with channel");
+  assert.ok(share);
+  const permission = (PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages).toString();
+  const click={ id: "100000000000000012", type: 3, member: { user: { id: userId }, permissions: permission },
+    app_permissions: permission, data: { custom_id: share.custom_id } };
+  assert.deepEqual(await (await signedRequest(url, click)).json(), { type: 5 });
+  await waitForCalls(calls, 8);
+  assert.deepEqual(calls.slice(5).map(call => call.data.content), calls.slice(2,5).map(call => call.data.content));
+  for (const call of calls.slice(5)) assert.equal(call.data.flags, MessageFlags.SuppressEmbeds);
+  assert.equal(calls[7].data.components[0].components[0].label,"Follow up");
+});
+
+test("sharing can retry definitive initial rejection, but not ambiguous or partial publication", async t => {
+  for (const scenario of ["rejected", "ambiguous", "partial"]) {
+    const calls = [];
+    let shareAttempts = 0;
+    const url = await startServer(t, async (endpoint, request) => {
+      calls.push({ endpoint, data: request.body && JSON.parse(request.body), method: request.method });
+      if (endpoint.includes("/channels/")) return Response.json({ content: "", attachments: [], embeds: [] });
+      if (endpoint.includes("api.openai.com"))
+        return modelResult(scenario === "partial" ? "Long answer. ".repeat(350) : "Share this answer.");
+      if (endpoint.includes("/webhooks/") && shareAttempts > 0) {
+        if (shareAttempts === 1 && request.method === "PATCH" && scenario === "rejected")
+          return Response.json({}, { status: 429 });
+        if (shareAttempts === 1 && request.method === "PATCH" && scenario === "ambiguous")
+          return Response.json({}, { status: 503 });
+        if (shareAttempts === 1 && request.method === "POST" && scenario === "partial")
+          return Response.json({}, { status: 429 });
+      }
+      return Response.json({});
+    });
+    const modal = await (await signedRequest(url, messageCommand)).json();
+    await signedRequest(url, submitAbout(modal));
+    const before = scenario === "partial" ? 5 : 3;
+    await waitForCalls(calls, before);
+    const button = calls.at(-1).data.components[0].components.find(b => b.label === "Share with channel");
+    const perm = (PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages).toString();
+    const click = { id: "100000000000000012", type: 3, member: { user: { id: userId }, permissions: perm },
+      app_permissions: perm, data: { custom_id: button.custom_id } };
+    shareAttempts = 1;
+    assert.equal((await (await signedRequest(url, click)).json()).type, 5);
+    await waitForCalls(calls, before + (scenario === "partial" ? 2 : 1));
+    // Let the async completion handle the rejected response.
+    await delay(20);
+    shareAttempts = 2;
+    const retry = await (await signedRequest(url, { ...click, id: "100000000000000013" })).json();
+    if (scenario === "rejected") {
+      assert.deepEqual(retry, { type: 5 });
+      await waitForCalls(calls, before + 2);
+    } else {
+      assert.equal(retry.type, 4);
+      assert.match(retry.data.content, /already been shared/);
+    }
+    assert.equal(calls.filter(c => c.endpoint.includes("api.openai.com")).length, 1);
+  }
 });
