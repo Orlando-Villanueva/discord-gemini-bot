@@ -4,7 +4,7 @@ A Node.js Discord bot powered by the OpenAI Responses API. It verifies Discord's
 
 - `/ask` posts the answer in the channel where you run the command. Anyone who can see it can use **Follow up** to continue from that answer in the same channel. Each follow-up inherits the selected answer’s web search setting, which you can change in the form.
 - Follow-ups use temporary memory for the original exchange and up to eight follow-ups per branch, with a 16 KB context limit. A button can expire after 30 minutes or sooner if the process restarts or the in-memory history fills up. Radar suggests starting a new `/ask` when the context expires or the branch reaches its limit.
-- **Ask About Message** opens a form. The answer and its message preview are visible only to the person who submitted it.
+- **Ask About Message** opens a form. Answers and their follow-ups are private by default. The requester can click **Follow up** to continue privately, or **Share with channel** to publish just the displayed answer to that channel without another model call. Sharing requires send permission for both requester and app, and is limited to one share per answer while its context is available. A shared answer has its own public follow-up context containing only shared text, not previous private questions or images.
 - Set `DISCORD_GUILD_ID` to allow AI commands across one server, including its threads. Set `DISCORD_CHANNEL_ID` as well to limit both commands to one exact channel. The same restrictions apply to form submissions.
 - Web search is opt-in per request. Use `search: true` on `/ask`, or enter `yes` in the message form.
 - `/ping` replies privately and can be used to check Discord connectivity.
@@ -58,7 +58,7 @@ npm start
 2. Check `GET /health` on that address. An unsigned `POST /interactions` should return HTTP `401`.
 3. Set **Interactions Endpoint URL** to `https://<test-host>/interactions`. Discord validates it with a signed PING request. Use a separate test application by default. For an approved test on an existing app, save its endpoint value first and restore it after the test.
 4. Set `DISCORD_GUILD_ID` to the test server and run `npm run register`. Run `/ping` and `/ask` with and without search. Check that Discord shows the loading state promptly and that search replies include a clickable source.
-5. Run **Ask About Message** on a test message or a link preview. Check that the reply stays private. The context-menu payload provides selected message content even when a later GET is redacted; this does not need Message Content Intent. Verify both AI commands work in a second channel when using server-wide access, and that requests from DMs and other servers are denied.
+5. Run **Ask About Message** on a test message or a link preview. Check that the reply and follow-up stay private, that only the requester can share it, and that sharing publishes only the visible answer with mentions disabled. The context-menu payload provides selected message content even when a later GET is redacted; this does not need Message Content Intent. Verify both AI commands work in a second channel when using server-wide access, and that requests from DMs and other servers are denied.
 
 ## Laravel Cloud
 
