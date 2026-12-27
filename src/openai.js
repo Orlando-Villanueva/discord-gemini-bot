@@ -19,12 +19,14 @@ export function requestResponse(apiKey, body, fetcher, timeout = 90000, redirect
   });
 }
 
-export async function generateModelReply(config, prompt, useSearch, fetcher = fetch, history = []) {
+export async function generateModelReply(config, prompt, useSearch, fetcher = fetch, history = [], images = []) {
+  const userContent = images.length ? [{ type: "input_text", text: prompt },
+    ...images.map(image_url => ({ type: "input_image", image_url, detail: "high" }))] : prompt;
   const response = await requestResponse(config.apiKey, {
     model: config.model,
     instructions: [config.systemInstruction, SUBJECT_FORMAT_INSTRUCTION, useSearch && SEARCH_CITATION_INSTRUCTION]
       .filter(Boolean).join("\n\n"),
-    input: history.length ? [...history, { role: "user", content: prompt }] : prompt,
+    input: history.length || images.length ? [...history, { role: "user", content: userContent }] : prompt,
     max_output_tokens: config.maxOutputTokens,
     reasoning: { effort: config.reasoningEffort },
     store: false,

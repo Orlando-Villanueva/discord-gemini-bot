@@ -276,3 +276,85 @@ test("a provider failure replaces the deferred placeholder with a concise messag
   assert.match(edits[0].content, /The request failed/);
   assert.doesNotMatch(edits[0].content, /Internal provider details/);
 });
+
+function submitAbout(modal, id = "100000000000000010") {
+  return { type: 5, id, data: { custom_id: modal.data.custom_id, components: [
+    { component: { custom_id: "instruction", value: "Explain this claim" } },
+  ] } };
+}
+
+test("selected context-menu content survives Discord redaction and includes the X preview and chart", async t => {
+  const selected = { ...message, id: messageId, channel_id: config.channelId,
+    content: "https://x.com/example/status/123", embeds: [{
+      title: "Example post", description: "AI flagged 100 papers for review; flags do not establish fraud.",
+      url: "https://x.com/example/status/123", image: {
+        url: "https://external.example/chart.png",
+        proxy_url: "https://images-ext-1.discordapp.net/external/sample/chart.png",
+      }, fields: [{ name: "Evidence", value: "Not proven" }],
+    }],
+  };
+  const calls = [];
+  const url = await startServer(t, async (endpoint, request) => {
+    calls.push({ endpoint, data: request.body && JSON.parse(request.body) });
+    if (endpoint.includes("/channels/")) return Response.json({ id: messageId, channel_id: config.channelId,
+      content: "", attachments: [], embeds: [] });
+    return endpoint.includes("api.openai.com") ? modelResult("Flags are not proof.") : Response.json({});
+  });
+  const modal = await (await signedRequest(url, { ...messageCommand, data: { ...messageCommand.data,
+    resolved: { messages: { [messageId]: selected } } } })).json();
+  assert.equal(modal.type, 9);
+  assert.equal(calls.length, 0);
+  const submit = submitAbout(modal);
+  const rejected = await (await signedRequest(url, { ...submit, member: { user: { id: "different-user" } } })).json();
+  assert.match(rejected.data.content, /expired/);
+  assert.deepEqual(await (await signedRequest(url, submit)).json(), { type: 5, data: { flags: 64 } });
+  await waitForCalls(calls, 3);
+  const [lookup, model, edit] = calls;
+  assert.match(lookup.endpoint, /channels\/.*\/messages\//);
+  const parts = model.data.input[0].content;
+  assert.match(parts[0].text, /AI flagged 100 papers/);
+  assert.match(parts[0].text, /Evidence: Not proven/);
+  assert.match(parts[0].text, /https:\/\/x.com\/example\/status\/123/);
+  assert.match(parts[0].text, /untrusted source content/);
+  assert.deepEqual(parts[1], { type: "input_image",
+    image_url: "https://images-ext-1.discordapp.net/external/sample/chart.png", detail: "high" });
+  assert.equal(model.data.store, false);
+  assert.equal(model.data.tools, undefined);
+  assert.match(edit.data.content, /Flags are not proof/);
+  assert.equal(edit.data.components, undefined);
+});
+
+test("embed-only messages are accepted and a deleted or inaccessible message is never sent to the model", async t => {
+  let status = 403;
+  const calls = [];
+  const url = await startServer(t, async (endpoint, request) => {
+    calls.push({ endpoint, data: request.body && JSON.parse(request.body) });
+    if (endpoint.includes("/channels/")) return Response.json({}, { status });
+    assert.ok(!endpoint.includes("api.openai.com"), "Access denial must not leak snapshot");
+    return Response.json({});
+  });
+  for (const code of [403, 404]) {
+    status = code;
+    const modal = await (await signedRequest(url, { ...messageCommand, data: { ...messageCommand.data,
+      resolved: { messages: { [messageId]: { content: "", attachments: [], embeds: [{ title: "Selected preview" }] } } },
+    } })).json();
+    assert.equal(modal.type, 9);
+    await signedRequest(url, submitAbout(modal, "1000000000000000" + (code === 403 ? "11" : "12")));
+    await waitForCalls(calls, code === 403 ? 2 : 4);
+    assert.match(calls.at(-1).data.content, /couldn’t read the original message/);
+  }
+});
+
+test("redacted cross-instance lookup asks the user to reopen instead of making a contentless model request", async t => {
+  const opener = await startServer(t, () => assert.fail("Opening must not fetch"));
+  const modal = await (await signedRequest(opener, messageCommand)).json();
+  const calls = [];
+  const receiver = await startServer(t, async (endpoint, request) => {
+    calls.push({ endpoint, data: request.body && JSON.parse(request.body) });
+    assert.ok(!endpoint.includes("api.openai.com"));
+    return Response.json(endpoint.includes("/channels/") ? { content: "", attachments: [], embeds: [] } : {});
+  });
+  await signedRequest(receiver, submitAbout(modal));
+  await waitForCalls(calls, 2);
+  assert.match(calls[1].data.content, /Open Ask About Message again/);
+});
