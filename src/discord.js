@@ -228,10 +228,10 @@ function routeShare(interaction, history, channelId) {
   if (!/^\d{17,20}$/.test(interaction.id) || !interaction.token) {
     return { response: messageResponse("Invalid share request.") };
   }
-  const shareChunks = history.reserveShare(id, interaction.guild_id, channelId, owner);
+  const shareChunks = history.reserveShare(id, interaction.guild_id, channelId, owner, interaction.id);
   if (!shareChunks) return { response: messageResponse("This answer has already been shared or a share is in progress.") };
   // A fresh public response, never a visibility change to the private interaction.
-  return { response: deferResponse(false), job: { channelId, shareChunks } };
+  return { response: deferResponse(false), job: { channelId, shareChunks, shareSourceId: id } };
 }
 
 export function routeInteraction(config, interaction, history, snapshots) {
@@ -363,8 +363,10 @@ export async function completeInteraction(config, interaction, job, fetcher, his
     const visible = job.shareChunks.join("\n\n");
     history.save(interaction.id, interaction.guild_id, job.channelId, undefined,
       "Discuss this publicly shared Radar answer.", visible, false);
+    let published = false;
     try {
       await editResponse(job.shareChunks[0], job.shareChunks.length === 1 ? followUpComponents(interaction.id) : undefined);
+      published = true;
       for (const [index, content] of job.shareChunks.slice(1).entries()) {
         await discordRequest(fetcher, webhook, {
           method: "POST", data: { content, allowed_mentions: ALLOWED_MENTIONS,
@@ -374,6 +376,11 @@ export async function completeInteraction(config, interaction, job, fetcher, his
       }
     } catch (error) {
       history.remove(interaction.id);
+      // A definitive rejection of the initial write permits the owner to retry.
+      // Keep the reservation on any ambiguous acknowledgement or partial share.
+      if (!published && [400, 401, 403, 404, 405, 413, 422, 429].includes(error.status)) {
+        history.releaseShare(job.shareSourceId, interaction.guild_id, job.channelId, interaction.member.user.id, interaction.id);
+      }
       throw error;
     }
     return;

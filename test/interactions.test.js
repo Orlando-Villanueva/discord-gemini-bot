@@ -474,3 +474,48 @@ test("private multipart answers show share only on the final chunk and publish t
   for (const call of calls.slice(5)) assert.equal(call.data.flags, MessageFlags.SuppressEmbeds);
   assert.equal(calls[7].data.components[0].components[0].label,"Follow up");
 });
+
+test("sharing can retry definitive initial rejection, but not ambiguous or partial publication", async t => {
+  for (const scenario of ["rejected", "ambiguous", "partial"]) {
+    const calls = [];
+    let shareAttempts = 0;
+    const url = await startServer(t, async (endpoint, request) => {
+      calls.push({ endpoint, data: request.body && JSON.parse(request.body), method: request.method });
+      if (endpoint.includes("/channels/")) return Response.json({ content: "", attachments: [], embeds: [] });
+      if (endpoint.includes("api.openai.com"))
+        return modelResult(scenario === "partial" ? "Long answer. ".repeat(350) : "Share this answer.");
+      if (endpoint.includes("/webhooks/") && shareAttempts > 0) {
+        if (shareAttempts === 1 && request.method === "PATCH" && scenario === "rejected")
+          return Response.json({}, { status: 429 });
+        if (shareAttempts === 1 && request.method === "PATCH" && scenario === "ambiguous")
+          return Response.json({}, { status: 503 });
+        if (shareAttempts === 1 && request.method === "POST" && scenario === "partial")
+          return Response.json({}, { status: 429 });
+      }
+      return Response.json({});
+    });
+    const modal = await (await signedRequest(url, messageCommand)).json();
+    await signedRequest(url, submitAbout(modal));
+    const before = scenario === "partial" ? 5 : 3;
+    await waitForCalls(calls, before);
+    const button = calls.at(-1).data.components[0].components.find(b => b.label === "Share with channel");
+    const perm = (PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages).toString();
+    const click = { id: "100000000000000012", type: 3, member: { user: { id: userId }, permissions: perm },
+      app_permissions: perm, data: { custom_id: button.custom_id } };
+    shareAttempts = 1;
+    assert.equal((await (await signedRequest(url, click)).json()).type, 5);
+    await waitForCalls(calls, before + (scenario === "partial" ? 2 : 1));
+    // Let the async completion handle the rejected response.
+    await delay(20);
+    shareAttempts = 2;
+    const retry = await (await signedRequest(url, { ...click, id: "100000000000000013" })).json();
+    if (scenario === "rejected") {
+      assert.deepEqual(retry, { type: 5 });
+      await waitForCalls(calls, before + 2);
+    } else {
+      assert.equal(retry.type, 4);
+      assert.match(retry.data.content, /already been shared/);
+    }
+    assert.equal(calls.filter(c => c.endpoint.includes("api.openai.com")).length, 1);
+  }
+});

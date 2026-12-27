@@ -57,11 +57,18 @@ export function createFollowUpHistory() {
       });
     },
 
-    reserveShare(id, guildId, channelId, userId) {
+    reserveShare(id, guildId, channelId, userId, reservationId) {
       const snapshot = this.get(id, guildId, channelId, userId);
-      if (!snapshot?.ownerId || !snapshot.shareChunks?.length || snapshot.shared) return null;
-      snapshot.shared = true;
+      if (!snapshot?.ownerId || !snapshot.shareChunks?.length || snapshot.shareReservation) return null;
+      snapshot.shareReservation = reservationId;
       return snapshot.shareChunks.slice();
+    },
+
+    releaseShare(id, guildId, channelId, userId, reservationId) {
+      const snapshot = this.get(id, guildId, channelId, userId);
+      if (snapshot?.ownerId && snapshot.shareReservation === reservationId) {
+        delete snapshot.shareReservation;
+      }
     },
 
     remove(id) {
