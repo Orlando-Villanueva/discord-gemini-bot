@@ -191,3 +191,5 @@ dry-run or test-chat. `NASSR_TEST_CHANNEL_ID` must match the approved guild and
 test channel. `NASSR_TEST_SEARCH` enables at most two paid searches per fixture.
 Store `HIGHLIGHTLY_API_KEY` and the dedicated shared `NASSR_TEST_SECRET` as secrets.
 No Madrid or movie scheduling changes are needed.
+
+See [the isolated Madrid–Getafe comparison](getafe/README.md) for the disabled January 3, 2027 pilot.
