@@ -3,7 +3,7 @@ import { PermissionFlagsBits } from "discord.js";
 import { alreadyPosted } from "../src/matchday-lineup.js";
 import { provider } from "./feed.js";
 import { confirm } from "./evidence.js";
-import { origin } from "./clock.js";
+import { origin, searchOffsets } from "./clock.js";
 
 const hash = value => createHash("sha256").update(value).digest("hex");
 // Digest of the reviewed guild/channel pair. No raw server IDs in git.
@@ -91,10 +91,19 @@ async function roomCheck(config, channel, f, fetcher) {
   };
 }
 
+export function parseApprovedKickoff(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return NaN;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value.replace(/Z$/, ".000Z") ? parsed : NaN;
+}
+
 export function nassrHandler(config, { fetcher, now, env = process.env }) {
   const secret = env.NASSR_TEST_SECRET;
   const channel = env.NASSR_TEST_CHANNEL_ID;
   const mode = env.NASSR_TEST_MODE;
+  const allowedId = env.NASSR_TEST_FIXTURE_ID;
+  const allowedKickoff = parseApprovedKickoff(env.NASSR_TEST_KICKOFF_UTC);
+  const inScope = f => mode !== "test-chat" || (f && String(f.id) === allowedId && f.at === allowedKickoff);
   const feed = provider(env.HIGHLIGHTLY_API_KEY, fetcher);
   return async (req, res) => {
     const end = status => res.writeHead(status).end();
@@ -103,7 +112,8 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
           env.HIGHLIGHTLY_API_KEY].includes(secret) || !env.HIGHLIGHTLY_API_KEY ||
         req.method !== "POST" || req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) !== 0 ||
         (mode === "test-chat" && (hash(config.guildId + "/" + channel) !== destination ||
-          !config.discordToken || !config.applicationId))) return end(404);
+          !config.discordToken || !config.applicationId || !/^\d+$/.test(allowedId ?? "") ||
+          !Number.isFinite(allowedKickoff)))) return end(404);
     const authorization = req.headers.authorization ?? "";
     const expected = Buffer.from("Bearer " + secret);
     if (Buffer.byteLength(authorization) !== expected.length || !timingSafeEqual(Buffer.from(authorization), expected))
@@ -123,12 +133,12 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
       const job = await permit("claim");
       if (!job || now() < job.at || now() >= job.at + 60000) return end(409);
       if (job.kind === "discover") {
-        const match = await feed.discover(now());
-        return end(await permit("plan", match) ? 204 : 409);
+        const match = mode === "test-chat" && now() >= allowedKickoff ? null : await feed.discover(now());
+        return end(await permit("plan", inScope(match) ? match : null) ? 204 : 409);
       }
       const f = job.fixture;
       const live = () => now() >= job.at && now() < Math.min(f.at, job.at + 60000);
-      if (job.kind !== "xi" || !f || job.at !== f.at - job.offset * 60000 || !live()) return end(409);
+      if (job.kind !== "xi" || !f || !inScope(f) || job.at !== f.at - job.offset * 60000 || !live()) return end(409);
       const same = async () => JSON.stringify(await feed.discover(now())) === JSON.stringify(f);
       if (!await same()) {
         await permit("changed");
@@ -137,7 +147,7 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
       const xi = await feed.lineup(f);
       if (!xi || !live()) return end(422);
       // The provider grid alone cannot prove confirmation. Keep non-search slots free.
-      if (![45, 15].includes(job.offset) || env.NASSR_TEST_SEARCH !== "true" || !config.openai?.apiKey) return end(204);
+      if (!searchOffsets.includes(job.offset) || env.NASSR_TEST_SEARCH !== "true" || !config.openai?.apiKey) return end(204);
       if (mode === "test-chat" && !(await roomCheck(config, channel, f, fetcher))) {
         await permit("duplicate");
         return end(204);

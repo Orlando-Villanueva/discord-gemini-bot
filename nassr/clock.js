@@ -1,6 +1,8 @@
 const minute = 60000;
 const day = 1440 * minute;
-export const offsets = [80, 65, 45, 30, 15, 5];
+// Highlightly starts at T−40 and refreshes about every 15 minutes.
+export const searchOffsets = [40, 30, 25, 15, 10, 5];
+export const offsets = [80, 65, ...searchOffsets];
 export const origin = "https://radar-nassr-test.orlandovillanueva11.workers.dev";
 const target = "https://discord-ai-bot-production-8gsboz.laravel.cloud/internal/nassr-test";
 
@@ -103,7 +105,7 @@ export class NassrClock {
       if (j.kind !== "xi" || now >= j.fixture.at) return fail();
       const record = s.records[j.fixture.key];
       if (record.done) return fail();
-      if (path === "/search" && [45, 15].includes(j.offset) && !j.searched && record.searches < 2) {
+      if (path === "/search" && searchOffsets.includes(j.offset) && !j.searched && record.searches < 2) {
         j.searched = true;
         record.searches++;
         return ok();

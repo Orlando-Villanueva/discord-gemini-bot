@@ -15,7 +15,8 @@ const config = { guildId, publicKey: "11".repeat(32), discordToken: "mock", appl
 const secret = "local-test-only-".repeat(3);
 const authorization = "Bearer " + secret;
 const kickoff = "2027-01-01T16:30:00Z";
-const now = Date.parse(kickoff) - 45 * 60000;
+const offset = Number(process.env.NASSR_SMOKE_OFFSET ?? 40);
+const now = Date.parse(kickoff) - offset * 60000;
 const path = "nassr/clock.js";
 const source = readFileSync(path, "utf8").replace("const now = Date.now();", "const now = " + now + ";")
   .replace("Math.max(slot.at, now + 500)", "Date.now() + Math.max(150, slot.at - now)");
@@ -25,7 +26,9 @@ const fixture = { id: 42, date: kickoff, round: "Regular Season - 17", state: { 
 
 async function run(scenario) {
   const env = { NASSR_TEST_MODE: "off", NASSR_TEST_SECRET: secret, NASSR_TEST_CHANNEL_ID: channel,
-    NASSR_TEST_SEARCH: "true", HIGHLIGHTLY_API_KEY: "mock-provider" };
+    NASSR_TEST_SEARCH: "true", NASSR_TEST_FIXTURE_ID: scenario === "wrong-fixture" ? "43" : String(fixture.id),
+    NASSR_TEST_KICKOFF_UTC: scenario === "wrong-kickoff" ? "2027-01-01T17:30:00Z" : kickoff, HIGHLIGHTLY_API_KEY: "mock-provider" };
+  const outOfScope = ["wrong-fixture", "wrong-kickoff"].includes(scenario);
   let mf, resolve, reject;
   const done = new Promise((yes, no) => { resolve = yes; reject = no; });
   const posts = [];
@@ -114,7 +117,7 @@ async function run(scenario) {
               ["lost", "renamed", "empty-no-permission", "empty-permission-revoked"].includes(scenario) ? 503 : 204;
             assert.equal(r.status, expected);
             assert.equal((await send(headers)).status, 409);
-            if (calls === 2) resolve();
+            if (calls === 2 || (outOfScope && calls === 1)) resolve();
             return new Response(null, { status: r.status });
           } catch (error) { reject(error); return new Response(null, { status: 500 }); }
         },
@@ -123,14 +126,17 @@ async function run(scenario) {
       assert.equal((await call("arm")).status, 204);
       await Promise.race([done, new Promise((_, fail) => setTimeout(() => fail(Error("timeout")), 8000).unref())]);
       const state = await (await call("status")).json();
-      if (scenario === "changed") {
+      if (outOfScope) {
+        assert.equal(state.fixture, null);
+        assert.equal(state.next.kind, "discover");
+      } else if (scenario === "changed") {
         assert.equal(state.fixture, null);
         assert.equal(state.next.kind, "discover");
         assert.equal(state.next.at, now + 60000);
       } else {
         assert.equal(!!state.record.done, !["predicted", "renamed", "empty-no-permission", "empty-permission-revoked"].includes(scenario));
       }
-      assert.equal(searches, ["duplicate", "empty-no-permission"].includes(scenario) ? 0 : 1);
+      assert.equal(searches, outOfScope || ["duplicate", "empty-no-permission"].includes(scenario) ? 0 : 1);
       if (env.NASSR_TEST_MODE === "dry-run") assert.equal(discord, 0);
       assert.equal(posts.length, ["starter", "absent", "lost", "empty"].includes(scenario) ? 1 : 0);
       if (posts.length) {
@@ -145,5 +151,5 @@ async function run(scenario) {
     } finally { active.close(); }
   } finally { await mf?.dispose(); if (app.listening) app.close(); }
 }
-for (const scenario of ["dry-run", "predicted", ...(channel && guildId ? ["starter", "absent", "duplicate", "lost", "empty", "empty-no-permission", "empty-permission-revoked", "renamed", "late-duplicate", "changed"] : [])])
+for (const scenario of ["dry-run", "predicted", ...(channel && guildId ? ["starter", "absent", "duplicate", "lost", "empty", "empty-no-permission", "empty-permission-revoked", "renamed", "late-duplicate", "changed", "wrong-fixture", "wrong-kickoff"] : [])])
   await run(scenario);
