@@ -3,7 +3,7 @@ import { PermissionFlagsBits } from "discord.js";
 import { alreadyPosted } from "../src/matchday-lineup.js";
 import { provider } from "./feed.js";
 import { confirm } from "./evidence.js";
-import { origin } from "./clock.js";
+import { origin, searchOffsets } from "./clock.js";
 
 const hash = value => createHash("sha256").update(value).digest("hex");
 // Digest of the reviewed guild/channel pair. No raw server IDs in git.
@@ -137,7 +137,7 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
       const xi = await feed.lineup(f);
       if (!xi || !live()) return end(422);
       // The provider grid alone cannot prove confirmation. Keep non-search slots free.
-      if (![45, 15].includes(job.offset) || env.NASSR_TEST_SEARCH !== "true" || !config.openai?.apiKey) return end(204);
+      if (!searchOffsets.includes(job.offset) || env.NASSR_TEST_SEARCH !== "true" || !config.openai?.apiKey) return end(204);
       if (mode === "test-chat" && !(await roomCheck(config, channel, f, fetcher))) {
         await permit("duplicate");
         return end(204);

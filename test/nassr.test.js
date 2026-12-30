@@ -8,7 +8,7 @@ import { next, advance, NassrClock } from "../nassr/clock.js";
 
 const date = "2027-01-01";
 const at = Date.parse(date + "T16:30:00Z");
-const now = at - 45 * 60000;
+const now = at - 40 * 60000;
 const row = { id: 1364257606, date: new Date(at).toISOString(), round: "Regular Season - 17",
   league: { id: 262041, season: 2026, name: "Pro League" }, state: { description: "Not started" },
   homeTeam: { id: 2501873, name: "Al-Nassr" }, awayTeam: { id: 2495916, name: "Al-Hilal Saudi" } };
@@ -84,7 +84,7 @@ test("only starting XI status changes tone", () => {
 test("no late, morning or postmatch delivery and stop after permanent reservation", () => {
   const s = { enabled: true, last: 0, scan: at + 3600000, fixture: f, records: {} };
   assert.equal(next(s, at - 5 * 3600000).offset, 80);
-  assert.equal(next(s, now).offset, 45);
+  assert.equal(next(s, now).offset, 40);
   assert.equal(next(s, now + 60000).offset, 30);
   assert.equal(next(s, at).kind, "discover");
   s.records[f.key] = { done: true };
@@ -102,8 +102,11 @@ test("clock survives restart, caps searches and rejects duplicate, stopped and l
   }) } }, {});
   const call = async p => (await create().fetch(new Request("https://example.com/" + p,
     { method: "POST", headers: { "x-job": token } }))).status;
-  const job = { at: Date.now(), token, kind: "xi", fixture: { ...f, at: Date.now() + 3600000 }, offset: 45 };
-  for (const offset of [45, 15]) {
+  const job = { at: Date.now(), token, kind: "xi", fixture: { ...f, at: Date.now() + 3600000 }, offset: 40 };
+  state.job = { ...job, offset: 65 };
+  assert.equal(await call("claim"), 200);
+  assert.equal(await call("search"), 409);
+  for (const offset of [30, 5]) {
     state.job = { ...job, offset };
     assert.equal(await call("claim"), 200);
     assert.equal(await call("claim"), 409);

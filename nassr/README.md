@@ -11,13 +11,14 @@ callback. No morning reminder, results or late backfill. No registration changes
   and matching provider competition ID, label, round, season and date. Recognized
   stages are Saudi Pro League, AFC Elite league phase, King's Cup and Saudi Super
   Cup knockouts. The cup mappings need a live rehearsal. Other stages are skipped.
-- Check 80, 65, 45, 30, 15 and 5 minutes before kickoff. Recheck the fixture on
-  every attempt. Only the 45 and 15 minute slots can reserve one GPT-6 Luna web
-  search each, and only with a valid starting grid. A grid alone is insufficient.
+- Check 80, 65, 40, 30, 25, 15, 10 and 5 minutes before kickoff. Recheck the fixture on
+  every attempt. The first two valid grids at T−40 or later may each reserve one
+  GPT-6 Luna web search, including a first grid at T−30 or T−5. Persist the
+  two-search match cap; a grid alone is insufficient.
   Without search approval the clock collects free checks only and cannot send.
   About US$0.03 per match is a planning allowance at observed token use, not a
   dollar cap. No model calls on empty days. Free API quotas are shared with any
-  other use of the same key. Normal full match day uses up to 30 Highlightly
+  other use of the same key. Normal full match day uses up to 35 Highlightly
   requests plus arm or reschedule checks. No paid Highlightly upgrade required.
 - Require explicit current XI confirmation on the club or competition site, or
   two distinct approved publishers. Each must match the fixture, exact kickoff,
@@ -37,7 +38,8 @@ callback. No morning reminder, results or late backfill. No registration changes
 
 Run npm ci and npm test. Install Miniflare 4.20251011.0 locally with
 `npm install --no-save --package-lock=false miniflare@4.20251011.0`. Run
-`node scripts/nassr-smoke.mjs` for dry-run and prediction rejection. Set only
+`node scripts/nassr-smoke.mjs` for dry-run and prediction rejection. Repeat with
+`NASSR_SMOKE_OFFSET=30` and `NASSR_SMOKE_OFFSET=5` for late-arriving grids. Set only
 DISCORD_GUILD_ID and NASSR_TEST_CHANNEL_ID in the process to the reviewed test
 pair for the intercepted starter, non-starter, duplicate and lost-response cases.
 All external services are intercepted. This uses local workerd and Radar HTTP.

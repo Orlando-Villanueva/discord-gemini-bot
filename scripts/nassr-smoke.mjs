@@ -15,7 +15,8 @@ const config = { guildId, publicKey: "11".repeat(32), discordToken: "mock", appl
 const secret = "local-test-only-".repeat(3);
 const authorization = "Bearer " + secret;
 const kickoff = "2027-01-01T16:30:00Z";
-const now = Date.parse(kickoff) - 45 * 60000;
+const offset = Number(process.env.NASSR_SMOKE_OFFSET ?? 40);
+const now = Date.parse(kickoff) - offset * 60000;
 const path = "nassr/clock.js";
 const source = readFileSync(path, "utf8").replace("const now = Date.now();", "const now = " + now + ";")
   .replace("Math.max(slot.at, now + 500)", "Date.now() + Math.max(150, slot.at - now)");
