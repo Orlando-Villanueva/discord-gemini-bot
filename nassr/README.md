@@ -18,7 +18,7 @@ callback. No morning reminder, results or late backfill. No registration changes
   Without search approval the clock collects free checks only and cannot send.
   About US$0.03 per match is a planning allowance at observed token use, not a
   dollar cap. No model calls on empty days. Free API quotas are shared with any
-  other use of the same key. Normal full match day uses up to 35 Highlightly
+  other use of the same key. Normal full match day uses up to 36 Highlightly
   requests plus arm or reschedule checks. No paid Highlightly upgrade required.
 - Require explicit current XI confirmation on the club or competition site, or
   two distinct approved publishers. Each must match the fixture, exact kickoff,

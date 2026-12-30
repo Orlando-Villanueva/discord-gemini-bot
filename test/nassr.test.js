@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fixture, provider } from "../nassr/feed.js";
 import { validate } from "../nassr/evidence.js";
 import { PermissionFlagsBits } from "discord.js";
-import { canReadEmptyHistory, render } from "../nassr/bridge.js";
+import { canReadEmptyHistory, parseApprovedKickoff, render } from "../nassr/bridge.js";
 import { next, advance, NassrClock } from "../nassr/clock.js";
 
 const date = "2027-01-01";
@@ -71,6 +71,13 @@ test("fresh club confirmation or two independent publishers must match all eleve
     { starters: report.starters.slice(1) }, { starters: Array(11).fill(report.starters[0]) }])
     assert.equal(validate(raw({ ...report, ...patch }), f, xi, now), null);
   assert.equal(validate(raw(report), f, xi, at), null);
+});
+
+test("approved fixture kickoff requires a real exact UTC timestamp", () => {
+  assert.equal(parseApprovedKickoff(date + "T16:30:00Z"), at);
+  for (const value of [undefined, "", "2027-01-01T16:30:00", "2027-02-30T16:30:00Z",
+    "2027-01-01T24:00:00Z", "2027-01-01T16:30:00-05:00"])
+    assert.ok(Number.isNaN(parseApprovedKickoff(value)));
 });
 
 test("only starting XI status changes tone", () => {

@@ -91,12 +91,18 @@ async function roomCheck(config, channel, f, fetcher) {
   };
 }
 
+export function parseApprovedKickoff(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return NaN;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value.replace(/Z$/, ".000Z") ? parsed : NaN;
+}
+
 export function nassrHandler(config, { fetcher, now, env = process.env }) {
   const secret = env.NASSR_TEST_SECRET;
   const channel = env.NASSR_TEST_CHANNEL_ID;
   const mode = env.NASSR_TEST_MODE;
   const allowedId = env.NASSR_TEST_FIXTURE_ID;
-  const allowedKickoff = Date.parse(env.NASSR_TEST_KICKOFF_UTC ?? "");
+  const allowedKickoff = parseApprovedKickoff(env.NASSR_TEST_KICKOFF_UTC);
   const inScope = f => mode !== "test-chat" || (f && String(f.id) === allowedId && f.at === allowedKickoff);
   const feed = provider(env.HIGHLIGHTLY_API_KEY, fetcher);
   return async (req, res) => {
