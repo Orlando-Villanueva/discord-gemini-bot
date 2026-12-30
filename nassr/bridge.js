@@ -95,6 +95,9 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
   const secret = env.NASSR_TEST_SECRET;
   const channel = env.NASSR_TEST_CHANNEL_ID;
   const mode = env.NASSR_TEST_MODE;
+  const allowedId = env.NASSR_TEST_FIXTURE_ID;
+  const allowedKickoff = Date.parse(env.NASSR_TEST_KICKOFF_UTC ?? "");
+  const inScope = f => mode !== "test-chat" || (f && String(f.id) === allowedId && f.at === allowedKickoff);
   const feed = provider(env.HIGHLIGHTLY_API_KEY, fetcher);
   return async (req, res) => {
     const end = status => res.writeHead(status).end();
@@ -103,7 +106,8 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
           env.HIGHLIGHTLY_API_KEY].includes(secret) || !env.HIGHLIGHTLY_API_KEY ||
         req.method !== "POST" || req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) !== 0 ||
         (mode === "test-chat" && (hash(config.guildId + "/" + channel) !== destination ||
-          !config.discordToken || !config.applicationId))) return end(404);
+          !config.discordToken || !config.applicationId || !/^\d+$/.test(allowedId ?? "") ||
+          !Number.isFinite(allowedKickoff)))) return end(404);
     const authorization = req.headers.authorization ?? "";
     const expected = Buffer.from("Bearer " + secret);
     if (Buffer.byteLength(authorization) !== expected.length || !timingSafeEqual(Buffer.from(authorization), expected))
@@ -123,12 +127,12 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
       const job = await permit("claim");
       if (!job || now() < job.at || now() >= job.at + 60000) return end(409);
       if (job.kind === "discover") {
-        const match = await feed.discover(now());
-        return end(await permit("plan", match) ? 204 : 409);
+        const match = mode === "test-chat" && now() >= allowedKickoff ? null : await feed.discover(now());
+        return end(await permit("plan", inScope(match) ? match : null) ? 204 : 409);
       }
       const f = job.fixture;
       const live = () => now() >= job.at && now() < Math.min(f.at, job.at + 60000);
-      if (job.kind !== "xi" || !f || job.at !== f.at - job.offset * 60000 || !live()) return end(409);
+      if (job.kind !== "xi" || !f || !inScope(f) || job.at !== f.at - job.offset * 60000 || !live()) return end(409);
       const same = async () => JSON.stringify(await feed.discover(now())) === JSON.stringify(f);
       if (!await same()) {
         await permit("changed");

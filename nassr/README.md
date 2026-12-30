@@ -75,7 +75,10 @@ January 1) near matchday. This fixture is not hardcoded into the scheduler.
 4. Pipe the dedicated secret through secure stdin to
    `node scripts/nassr-control.mjs status`. Expect enabled false. For an approved
    scheduled test set NASSR_TEST_MODE=test-chat and NASSR_TEST_SEARCH=true only
-   after separate send and spend approval, redeploy, then invoke the same control
+   after separate send and spend approval, set NASSR_TEST_FIXTURE_ID and
+   NASSR_TEST_KICKOFF_UTC to the approved fixture ID and exact UTC kickoff;
+   test-chat mode rejects other fixtures and suppresses discovery after kickoff.
+   Redeploy, then invoke the same control
    command with arm once. Check status for the actual fixture and next alarm.
    Confirm channel View, Read Message History and Send Messages before the window.
    Verify delivery receipt or explicit suppression. Stop after the intended test.
