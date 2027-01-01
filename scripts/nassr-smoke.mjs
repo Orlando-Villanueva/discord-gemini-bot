@@ -44,7 +44,9 @@ async function run(scenario) {
     }
     if (url === "https://soccer.highlightly.net/lineups/42") return Response.json({
       homeTeam: { ...fixture.homeTeam, formation: "4-4-2", substitutes: [],
-        initialLineup: [xi.slice(0, 1), xi.slice(1, 5), xi.slice(5, 9), xi.slice(9)] }, awayTeam: fixture.awayTeam,
+        initialLineup: [xi.slice(0, 1), xi.slice(1, 5), xi.slice(5, 9), xi.slice(9)].map(group => group.map(p =>
+          scenario === "metadata-refresh" && searches ? { ...p, updatedAt: now } :
+            scenario === "changed-player" && searches && p.id === xi[0].id ? { ...p, id: 100 } : p)) }, awayTeam: fixture.awayTeam,
     });
     if (url === "https://api.openai.com/v1/responses") {
       searches++;
@@ -55,6 +57,12 @@ async function run(scenario) {
         publishedUTC: "2027-01-01T15:35:00Z", status: scenario === "predicted" ? "predicted" : "confirmed_xi",
         source: "https://www.spl.com.sa/test/synthetic", label: "Official starting XI",
         starters: xi.map(p => ({ name: p.name, shirt: p.number })) };
+      if (scenario === "official-social") {
+        report.source = "https://x.com/AlNassrFC_EN/status/" +
+          ((BigInt(Date.parse(report.publishedUTC)) - 1288834974657n) << 22n).toString();
+        report.label = "Our XI against AlHilal";
+        report.publishedUTC = "";
+      }
       return Response.json({ status: "completed", output: [
         { type: "web_search_call", status: "completed", action: { type: "search", sources: [{ type: "url", url: report.source }] } },
         { type: "message", status: "completed", content: [{ type: "output_text", text: JSON.stringify({ reports: [report] }) }] },
@@ -113,7 +121,7 @@ async function run(scenario) {
             calls++;
             const headers = Object.fromEntries(req.headers);
             const r = await send(headers);
-            const expected = calls === 1 ? 204 : ["predicted", "changed"].includes(scenario) ? 422 :
+            const expected = calls === 1 ? 204 : ["predicted", "changed", "changed-player"].includes(scenario) ? 422 :
               ["lost", "renamed", "empty-no-permission", "empty-permission-revoked"].includes(scenario) ? 503 : 204;
             assert.equal(r.status, expected);
             assert.equal((await send(headers)).status, 409);
@@ -134,11 +142,11 @@ async function run(scenario) {
         assert.equal(state.next.kind, "discover");
         assert.equal(state.next.at, now + 60000);
       } else {
-        assert.equal(!!state.record.done, !["predicted", "renamed", "empty-no-permission", "empty-permission-revoked"].includes(scenario));
+        assert.equal(!!state.record.done, !["predicted", "renamed", "empty-no-permission", "empty-permission-revoked", "changed-player"].includes(scenario));
       }
       assert.equal(searches, outOfScope || ["duplicate", "empty-no-permission"].includes(scenario) ? 0 : 1);
       if (env.NASSR_TEST_MODE === "dry-run") assert.equal(discord, 0);
-      assert.equal(posts.length, ["starter", "absent", "lost", "empty"].includes(scenario) ? 1 : 0);
+      assert.equal(posts.length, ["starter", "absent", "lost", "empty", "official-social", "metadata-refresh"].includes(scenario) ? 1 : 0);
       if (posts.length) {
         assert.ok(posts[0].enforce_nonce);
         assert.deepEqual(posts[0].allowed_mentions.parse, []);
@@ -151,5 +159,5 @@ async function run(scenario) {
     } finally { active.close(); }
   } finally { await mf?.dispose(); if (app.listening) app.close(); }
 }
-for (const scenario of ["dry-run", "predicted", ...(channel && guildId ? ["starter", "absent", "duplicate", "lost", "empty", "empty-no-permission", "empty-permission-revoked", "renamed", "late-duplicate", "changed", "wrong-fixture", "wrong-kickoff"] : [])])
+for (const scenario of ["dry-run", "predicted", ...(channel && guildId ? ["starter", "absent", "duplicate", "lost", "empty", "empty-no-permission", "empty-permission-revoked", "renamed", "late-duplicate", "changed", "wrong-fixture", "wrong-kickoff", "official-social", "metadata-refresh", "changed-player"] : [])])
   await run(scenario);

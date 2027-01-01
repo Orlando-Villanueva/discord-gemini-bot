@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fixture, provider } from "../nassr/feed.js";
 import { validate } from "../nassr/evidence.js";
 import { PermissionFlagsBits } from "discord.js";
-import { canReadEmptyHistory, parseApprovedKickoff, render } from "../nassr/bridge.js";
+import { canReadEmptyHistory, parseApprovedKickoff, render, sameLineup } from "../nassr/bridge.js";
 import { next, advance, NassrClock } from "../nassr/clock.js";
 
 const date = "2027-01-01";
@@ -71,6 +71,59 @@ test("fresh club confirmation or two independent publishers must match all eleve
     { starters: report.starters.slice(1) }, { starters: Array(11).fill(report.starters[0]) }])
     assert.equal(validate(raw({ ...report, ...patch }), f, xi, now), null);
   assert.equal(validate(raw(report), f, xi, at), null);
+});
+
+test("direct official club posts can confirm XI with a verified snowflake timestamp", () => {
+  const timestamp = Date.parse(date + "T15:15:18Z");
+  const postId = ((BigInt(timestamp) - 1288834974657n) << 22n).toString();
+  const post = { ...report, source: "https://x.com/AlNassrFC_EN/status/" + postId,
+    label: "Our XI against AlHilal ⚔️", publishedUTC: "" };
+  assert.deepEqual(validate(raw(post), f, xi, now), [post.source]);
+  for (const patch of [
+    { source: post.source.replace("AlNassrFC_EN", "AlNassrFC_fan") },
+    { source: post.source + "?utm_source=x" },
+    { source: post.source.replace("x.com", "x.com.example.com") },
+    { label: "Our XI against Al Wasl" },
+    { status: "predicted" }, { starters: post.starters.slice(0, 10) },
+    { source: "https://x.com/AlNassrFC_EN/status/" + (((BigInt(at) - 1288834974657n) << 22n).toString()) },
+  ]) assert.equal(validate(raw({ ...post, ...patch }), f, xi, now), null);
+  const uncited = raw(post);
+  uncited.output[0].action.sources = [];
+  assert.equal(validate(uncited, f, xi, now), null);
+});
+
+test("realistic team-specific labels still require independent matching evidence", () => {
+  const a = { ...report, label: "Al Nassr confirmed team vs Al Hilal", source: "https://www.101greatgoals.com/football/example" };
+  const b = { ...report, source: "https://espn.com/test/second" };
+  assert.equal(validate(raw(a), f, xi, now), null);
+  assert.deepEqual(validate(raw(a, b), f, xi, now), [a.source, b.source]);
+  assert.equal(validate(raw({ ...a, label: "Al Nassr predicted team vs Al Hilal" }, b), f, xi, now), null);
+});
+
+test("confirmation rejection produces specific safe reason codes", () => {
+  const checks = [
+    [raw(), "no_confirmed_reports"],
+    [raw({ ...report, status: "predicted" }), "not_confirmed"],
+    [raw({ ...report, label: "Possible XI" }), "unrecognized_confirmation_label"],
+    [raw({ ...report, kickoffUTC: date + "T17:30:00Z" }), "fixture_mismatch"],
+    [raw({ ...report, publishedUTC: date + "T11:35:00Z" }), "unverified_publication_time"],
+    [raw({ ...report, source: "https://example.com/test/unknown" }), "unapproved_or_duplicate_source"],
+    [raw({ ...report, starters: [ ...report.starters.slice(0, 10), { name: "Other Player", shirt: -1 }] }), "player_mismatch"],
+    [raw({ ...report, source: "https://espn.com/test/second" }), "insufficient_independent_sources"],
+  ];
+  for (const [input, expected] of checks) {
+    const reasons = [];
+    assert.equal(validate(input, f, xi, now, reason => reasons.push(reason)), null);
+    assert.deepEqual(reasons, [expected]);
+  }
+});
+
+test("lineup recheck disregards incidental metadata but not a changed starter", () => {
+  assert.equal(sameLineup(xi, xi.map(p => ({ ...p, position: "new", score: 0 })).reverse()), true);
+  assert.equal(sameLineup(xi, [{ ...xi[0], id: 100 }, ...xi.slice(1)]), false);
+  assert.equal(sameLineup(xi, [{ ...xi[0], number: 100 }, ...xi.slice(1)]), false);
+  assert.equal(sameLineup(xi, [{ ...xi[0], name: "Different Player" }, ...xi.slice(1)]), false);
+  assert.equal(sameLineup(null, xi), false);
 });
 
 test("approved fixture kickoff requires a real exact UTC timestamp", () => {

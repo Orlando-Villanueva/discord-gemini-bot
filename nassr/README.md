@@ -24,6 +24,10 @@ callback. No morning reminder, results or late backfill. No registration changes
   two distinct approved publishers. Each must match the fixture, exact kickoff,
   publication window and all eleven provider names or matching surnames with
   shirts. No predictions. Search URLs must appear in completed search evidence.
+  A direct `x.com/AlNassrFC_EN/status/<id>` post can qualify as an official
+  source only when all eleven players are readable and the post ID timestamp
+  falls within the pre-kickoff window. No other X accounts, links or guessed
+  details qualify. The post timestamp is derived from the ID, not the model.
   Different domains do not prove editorial independence. Search extraction can
   be stale or wrong. Arabic-only spellings, abbreviations, missing IDs or times
   can suppress a legitimate post. Test channel only. No direct news-site scraping.
@@ -32,7 +36,12 @@ callback. No morning reminder, results or late backfill. No registration changes
   durable reservation before one Discord POST with mentions muted and a stable
   nonce. An uncertain delivery is never retried. A dry-run confirmation also ends
   that fixture. Stop invalidates outstanding permits except already authorized I/O.
-  Keep the namespace and records across deploys and reschedules.
+  Keep the namespace and records across deploys and reschedules. The recheck
+  compares player identities, shirts and names, not incidental provider metadata.
+  Laravel logs `nassr_test` with fixed reason codes, fixture ID, offset and HTTP
+  status on the authenticated path; no model output, tokens or raw source data.
+  Distinguish no confirmation, untrusted source, player mismatch, and lateness
+  rather than treating every HTTP 422 as the same failure.
 
 ## Rehearse locally
 
