@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, provider } from "../nassr/feed.js";
-import { validate } from "../nassr/evidence.js";
+import { validate, verifySocialAuthor } from "../nassr/evidence.js";
 import { PermissionFlagsBits } from "discord.js";
 import { canReadEmptyHistory, parseApprovedKickoff, render, sameLineup } from "../nassr/bridge.js";
 import { next, advance, NassrClock } from "../nassr/clock.js";
@@ -55,30 +55,56 @@ function raw(...reports) {
     { type: "message", status: "completed", content: [{ type: "output_text", text: JSON.stringify({ reports }) }] },
   ] };
 }
-test("fresh club confirmation or two independent publishers must match all eleven", () => {
-  assert.deepEqual(validate(raw(report), f, xi, now), [report.source]);
+test("fresh club confirmation or two independent publishers must match all eleven", async () => {
+  assert.deepEqual(await validate(raw(report), f, xi, now), [report.source]);
   const a = { ...report, label: "Confirmed line-ups", source: "https://goal.com/test/first" };
   const b = { ...a, source: "https://espn.com/test/second" };
-  assert.equal(validate(raw(a), f, xi, now), null);
-  assert.equal(validate(raw(a, a), f, xi, now), null);
-  assert.deepEqual(validate(raw(a, b), f, xi, now), [a.source, b.source]);
+  assert.equal(await validate(raw(a), f, xi, now), null);
+  assert.equal(await validate(raw(a, a), f, xi, now), null);
+  assert.deepEqual(await validate(raw(a, b), f, xi, now), [a.source, b.source]);
   const uncited = raw(report);
   uncited.output[0].action.sources = [];
-  assert.equal(validate(uncited, f, xi, now), null);
+  assert.equal(await validate(uncited, f, xi, now), null);
   for (const patch of [{ label: "Predicted XI" }, { status: "predicted" }, { home: "Elsewhere" },
     { competition: "Other" }, { source: "https://alnassr.sa.evil.invalid/match/report" },
     { publishedUTC: date + "T11:35:00Z" }, { kickoffUTC: date + "T17:30:00Z" },
     { starters: report.starters.slice(1) }, { starters: Array(11).fill(report.starters[0]) }])
-    assert.equal(validate(raw({ ...report, ...patch }), f, xi, now), null);
-  assert.equal(validate(raw(report), f, xi, at), null);
+    assert.equal(await validate(raw({ ...report, ...patch }), f, xi, now), null);
+  assert.equal(await validate(raw(report), f, xi, at), null);
 });
 
-test("direct official club posts can confirm XI with a verified snowflake timestamp", () => {
+test("direct official club posts require verified source author and snowflake timestamp", async () => {
   const timestamp = Date.parse(date + "T15:15:18Z");
   const postId = ((BigInt(timestamp) - 1288834974657n) << 22n).toString();
   const post = { ...report, source: "https://x.com/AlNassrFC_EN/status/" + postId,
     label: "Our XI against AlHilal ⚔️", publishedUTC: "" };
-  assert.deepEqual(validate(raw(post), f, xi, now), [post.source]);
+  const verified = source => verifySocialAuthor(source, async (endpoint, options) => {
+    const url = new URL(endpoint);
+    assert.equal(url.origin + url.pathname, "https://publish.x.com/oembed");
+    assert.equal(url.searchParams.get("url"), "https://x.com/i/status/" + postId);
+    assert.equal(options.redirect, "error");
+    assert.equal(options.method, "GET");
+    assert.equal(options.headers, undefined);
+    return Response.json({ type: "rich", author_url: "https://twitter.com/AlNassrFC_EN",
+      url: "https://twitter.com/AlNassrFC_EN/status/" + postId });
+  });
+  assert.deepEqual(await validate(raw(post), f, xi, now, undefined, verified), [post.source]);
+  const reasons = [];
+  assert.equal(await validate(raw(post), f, xi, now, reason => reasons.push(reason)), null);
+  assert.deepEqual(reasons, ["official_social_author_unverified"]);
+  for (const response of [
+    { type: "rich", author_url: "https://x.com/fan", url: post.source },
+    { type: "rich", author_url: "https://x.com/AlNassrFC_EN", url: post.source.replace(postId, "1" + postId) },
+    { type: "rich", author_url: "https://x.com.evil.test/AlNassrFC_EN", url: post.source },
+    { type: "rich", url: post.source },
+  ]) {
+    assert.equal(await validate(raw(post), f, xi, now, undefined,
+      source => verifySocialAuthor(source, async () => Response.json(response))), null);
+  }
+  assert.equal(await validate(raw(post), f, xi, now, undefined,
+    source => verifySocialAuthor(source, async () => new Response(null, { status: 429 }))), null);
+  assert.equal(await validate(raw(post), f, xi, now, undefined,
+    source => verifySocialAuthor(source, async () => { throw Error("unavailable"); })), null);
   for (const patch of [
     { source: post.source.replace("AlNassrFC_EN", "AlNassrFC_fan") },
     { source: post.source + "?utm_source=x" },
@@ -86,21 +112,21 @@ test("direct official club posts can confirm XI with a verified snowflake timest
     { label: "Our XI against Al Wasl" },
     { status: "predicted" }, { starters: post.starters.slice(0, 10) },
     { source: "https://x.com/AlNassrFC_EN/status/" + (((BigInt(at) - 1288834974657n) << 22n).toString()) },
-  ]) assert.equal(validate(raw({ ...post, ...patch }), f, xi, now), null);
+  ]) assert.equal(await validate(raw({ ...post, ...patch }), f, xi, now, undefined, verified), null);
   const uncited = raw(post);
   uncited.output[0].action.sources = [];
-  assert.equal(validate(uncited, f, xi, now), null);
+  assert.equal(await validate(uncited, f, xi, now), null);
 });
 
-test("realistic team-specific labels still require independent matching evidence", () => {
+test("realistic team-specific labels still require independent matching evidence", async () => {
   const a = { ...report, label: "Al Nassr confirmed team vs Al Hilal", source: "https://www.101greatgoals.com/football/example" };
   const b = { ...report, source: "https://espn.com/test/second" };
-  assert.equal(validate(raw(a), f, xi, now), null);
-  assert.deepEqual(validate(raw(a, b), f, xi, now), [a.source, b.source]);
-  assert.equal(validate(raw({ ...a, label: "Al Nassr predicted team vs Al Hilal" }, b), f, xi, now), null);
+  assert.equal(await validate(raw(a), f, xi, now), null);
+  assert.deepEqual(await validate(raw(a, b), f, xi, now), [a.source, b.source]);
+  assert.equal(await validate(raw({ ...a, label: "Al Nassr predicted team vs Al Hilal" }, b), f, xi, now), null);
 });
 
-test("confirmation rejection produces specific safe reason codes", () => {
+test("confirmation rejection produces specific safe reason codes", async () => {
   const checks = [
     [raw(), "no_confirmed_reports"],
     [raw({ ...report, status: "predicted" }), "not_confirmed"],
@@ -113,7 +139,7 @@ test("confirmation rejection produces specific safe reason codes", () => {
   ];
   for (const [input, expected] of checks) {
     const reasons = [];
-    assert.equal(validate(input, f, xi, now, reason => reasons.push(reason)), null);
+    assert.equal(await validate(input, f, xi, now, reason => reasons.push(reason)), null);
     assert.deepEqual(reasons, [expected]);
   }
 });

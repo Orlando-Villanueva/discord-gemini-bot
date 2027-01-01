@@ -57,7 +57,7 @@ async function run(scenario) {
         publishedUTC: "2027-01-01T15:35:00Z", status: scenario === "predicted" ? "predicted" : "confirmed_xi",
         source: "https://www.spl.com.sa/test/synthetic", label: "Official starting XI",
         starters: xi.map(p => ({ name: p.name, shirt: p.number })) };
-      if (scenario === "official-social") {
+      if (["official-social", "spoofed-social"].includes(scenario)) {
         report.source = "https://x.com/AlNassrFC_EN/status/" +
           ((BigInt(Date.parse(report.publishedUTC)) - 1288834974657n) << 22n).toString();
         report.label = "Our XI against AlHilal";
@@ -67,6 +67,12 @@ async function run(scenario) {
         { type: "web_search_call", status: "completed", action: { type: "search", sources: [{ type: "url", url: report.source }] } },
         { type: "message", status: "completed", content: [{ type: "output_text", text: JSON.stringify({ reports: [report] }) }] },
       ] });
+    }
+    if (url.startsWith("https://publish.x.com/oembed?")) {
+      const id = new URL(url).searchParams.get("url").split("/").at(-1);
+      const author = scenario === "spoofed-social" ? "FanAccount" : "AlNassrFC_EN";
+      return Response.json({ type: "rich", author_url: "https://twitter.com/" + author,
+        url: "https://twitter.com/" + author + "/status/" + id });
     }
     discord++;
     const route = "https://discord.com/api/v10/channels/" + channel;
@@ -121,7 +127,7 @@ async function run(scenario) {
             calls++;
             const headers = Object.fromEntries(req.headers);
             const r = await send(headers);
-            const expected = calls === 1 ? 204 : ["predicted", "changed", "changed-player"].includes(scenario) ? 422 :
+            const expected = calls === 1 ? 204 : ["predicted", "changed", "changed-player", "spoofed-social"].includes(scenario) ? 422 :
               ["lost", "renamed", "empty-no-permission", "empty-permission-revoked"].includes(scenario) ? 503 : 204;
             assert.equal(r.status, expected);
             assert.equal((await send(headers)).status, 409);
@@ -142,7 +148,7 @@ async function run(scenario) {
         assert.equal(state.next.kind, "discover");
         assert.equal(state.next.at, now + 60000);
       } else {
-        assert.equal(!!state.record.done, !["predicted", "renamed", "empty-no-permission", "empty-permission-revoked", "changed-player"].includes(scenario));
+        assert.equal(!!state.record.done, !["predicted", "renamed", "empty-no-permission", "empty-permission-revoked", "changed-player", "spoofed-social"].includes(scenario));
       }
       assert.equal(searches, outOfScope || ["duplicate", "empty-no-permission"].includes(scenario) ? 0 : 1);
       if (env.NASSR_TEST_MODE === "dry-run") assert.equal(discord, 0);
@@ -159,5 +165,5 @@ async function run(scenario) {
     } finally { active.close(); }
   } finally { await mf?.dispose(); if (app.listening) app.close(); }
 }
-for (const scenario of ["dry-run", "predicted", ...(channel && guildId ? ["starter", "absent", "duplicate", "lost", "empty", "empty-no-permission", "empty-permission-revoked", "renamed", "late-duplicate", "changed", "wrong-fixture", "wrong-kickoff", "official-social", "metadata-refresh", "changed-player"] : [])])
+for (const scenario of ["dry-run", "predicted", ...(channel && guildId ? ["starter", "absent", "duplicate", "lost", "empty", "empty-no-permission", "empty-permission-revoked", "renamed", "late-duplicate", "changed", "wrong-fixture", "wrong-kickoff", "official-social", "spoofed-social", "metadata-refresh", "changed-player"] : [])])
   await run(scenario);

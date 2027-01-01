@@ -26,8 +26,12 @@ callback. No morning reminder, results or late backfill. No registration changes
   shirts. No predictions. Search URLs must appear in completed search evidence.
   A direct `x.com/AlNassrFC_EN/status/<id>` post can qualify as an official
   source only when all eleven players are readable and the post ID timestamp
-  falls within the pre-kickoff window. No other X accounts, links or guessed
-  details qualify. The post timestamp is derived from the ID, not the model.
+  falls within the pre-kickoff window. Verify authorship independently using
+  X's public oEmbed endpoint queried by ID; both its author and canonical post
+  URL must match the reviewed club account and post ID. An unverified handle,
+  unavailable embed service, other X account or guessed details cannot qualify.
+  The post timestamp is derived from the ID, not the model. No paid X API or
+  authentication is required; one bounded GET per eligible social source.
   Different domains do not prove editorial independence. Search extraction can
   be stale or wrong. Arabic-only spellings, abbreviations, missing IDs or times
   can suppress a legitimate post. Test channel only. No direct news-site scraping.

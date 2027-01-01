@@ -14,8 +14,8 @@ const schema = record({ reports: { type: "array", maxItems: 2, items: record({
 }) } });
 const labels = /^(?:confirmed (?:team news and line-ups|line-?ups?|starting (?:xi|line-?up))|official starting (?:xi|line-?up)|our xi|التشكيل الرسمي|التشكيلة الرسمية|composition officielle)$/iu;
 
-// Only a direct post from the reviewed senior club account is official evidence.
-// Reject profile links, other accounts, redirects and unverifiable timestamps.
+// Only a direct post URL is eligible for verification. A handle in the URL
+// does not establish authorship; X resolves posts by ID regardless of handle.
 function officialSocialTime(url) {
   const match = /^\/AlNassrFC_EN\/status\/([1-9]\d{17,19})$/i.exec(url.pathname);
   if (url.hostname !== officialSocialHost || !match || url.search) return null;
@@ -23,7 +23,36 @@ function officialSocialTime(url) {
   return Number.isSafeInteger(published) ? published : null;
 }
 
-export function validate(raw, f, xi, now, reject = () => {}) {
+function canonicalSocialPath(value, path) {
+  try {
+    const url = new URL(value);
+    return ["https://x.com", "https://twitter.com"].includes(url.origin) &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      url.pathname.toLowerCase() === path.toLowerCase();
+  } catch { return false; }
+}
+
+// Ask X's public oEmbed service by ID, not by the untrusted username in the
+// search result. Check the returned author URL AND canonical post URL. Never
+// execute the embed HTML, follow redirects, authenticate, or use paid X APIs.
+export async function verifySocialAuthor(source, fetcher) {
+  const url = new URL(source);
+  if (officialSocialTime(url) === null || url.protocol !== "https:" ||
+      url.username || url.password || url.port || url.hash) return false;
+  const id = url.pathname.split("/").at(-1);
+  const params = new URLSearchParams({ url: "https://x.com/i/status/" + id, omit_script: "true", dnt: "true" });
+  try {
+    const response = await fetcher("https://publish.x.com/oembed?" + params, {
+      method: "GET", redirect: "error", signal: AbortSignal.timeout(3500),
+    });
+    if (!response.ok) return false;
+    const embed = await response.json();
+    return embed?.type === "rich" && canonicalSocialPath(embed.author_url, "/AlNassrFC_EN") &&
+      canonicalSocialPath(embed.url, "/AlNassrFC_EN/status/" + id);
+  } catch { return false; }
+}
+
+export async function validate(raw, f, xi, now, reject = () => {}, verifyAuthor = async () => false) {
   const fail = reason => { reject(reason); return null; };
   if (raw?.status !== "completed" || !Array.isArray(raw.output) || now >= f.at) return fail("response_not_completed_or_late");
   const searches = raw.output.filter(x => x.type === "web_search_call");
@@ -75,6 +104,7 @@ export function validate(raw, f, xi, now, reject = () => {}) {
       if (candidates.length !== 1 || matched.has(candidates[0].id)) return fail("player_mismatch");
       matched.add(candidates[0].id);
     }
+    if (social !== null && !await verifyAuthor(url.href)) return fail("official_social_author_unverified");
     sources.set(host, { url: url.href, isOfficial });
   }
   return sources.size === 2 || [...sources.values()].some(s => s.isOfficial)
@@ -101,5 +131,5 @@ export async function confirm(f, xi, key, fetcher, now, reject = () => {}) {
       "All 11 names as printed with shirt numbers, -1 when absent. Never guess missing names, times or evidence.",
   }, fetcher, 30000, "error");
   if (!response.ok) { reject("model_http_error"); return null; }
-  return validate(await response.json(), f, xi, now(), reject);
+  return validate(await response.json(), f, xi, now(), reject, source => verifySocialAuthor(source, fetcher));
 }
