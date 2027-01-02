@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { PermissionFlagsBits } from "discord.js";
 import { alreadyPosted } from "../src/matchday-lineup.js";
-import { provider } from "./feed.js";
+import { provider, fold } from "./feed.js";
 import { confirm } from "./evidence.js";
 import { origin, searchOffsets } from "./clock.js";
 
@@ -9,6 +9,12 @@ const hash = value => createHash("sha256").update(value).digest("hex");
 // Digest of the reviewed guild/channel pair. No raw server IDs in git.
 const destination = "3345c63a3c440a348be4fc148d7edd9e375d2d419ed1d6db98e87b406efaa937";
 const header = f => "🟡 **" + f.home + " vs " + f.away + " | Al Nassr Starting XI**";
+
+// Ignore provider-only metadata and ordering changes, but never changes to the XI.
+export function sameLineup(a, b) {
+  const identities = rows => rows.map(p => [p.id, p.number, fold(p.name)]).sort((x, y) => x[0] - y[0]);
+  return Array.isArray(a) && Array.isArray(b) && JSON.stringify(identities(a)) === JSON.stringify(identities(b));
+}
 
 export function render(f, xi, sources) {
   const at = f.at / 1000;
@@ -107,6 +113,12 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
   const feed = provider(env.HIGHLIGHTLY_API_KEY, fetcher);
   return async (req, res) => {
     const end = status => res.writeHead(status).end();
+    let job;
+    let stage = "claim";
+    // Fixed reason codes only. Never log raw source data, headers, tokens or exceptions.
+    const log = (reason, status) => console.info(JSON.stringify({ event: "nassr_test", reason, status,
+      fixtureId: job?.fixture?.id, offset: job?.offset }));
+    const finish = (status, reason) => { log(reason, status); return end(status); };
     if (!["dry-run", "test-chat"].includes(mode) || !secret || secret.length < 32 ||
         [env.MATCHDAY_SECRET, env.MOVIE_LEDGER_SECRET, config.discordToken, config.openai?.apiKey,
           env.HIGHLIGHTLY_API_KEY].includes(secret) || !env.HIGHLIGHTLY_API_KEY ||
@@ -130,47 +142,59 @@ export function nassrHandler(config, { fetcher, now, env = process.env }) {
       return r.status === 204;
     };
     try {
-      const job = await permit("claim");
-      if (!job || now() < job.at || now() >= job.at + 60000) return end(409);
+      job = await permit("claim");
+      if (!job || now() < job.at || now() >= job.at + 60000) return finish(409, "job_unavailable_or_expired");
       if (job.kind === "discover") {
+        stage = "discover";
         const match = mode === "test-chat" && now() >= allowedKickoff ? null : await feed.discover(now());
-        return end(await permit("plan", inScope(match) ? match : null) ? 204 : 409);
+        const accepted = await permit("plan", inScope(match) ? match : null);
+        return finish(accepted ? 204 : 409, accepted ? (inScope(match) && match ? "fixture_planned" : "no_scoped_fixture") : "plan_rejected");
       }
       const f = job.fixture;
       const live = () => now() >= job.at && now() < Math.min(f.at, job.at + 60000);
-      if (job.kind !== "xi" || !f || !inScope(f) || job.at !== f.at - job.offset * 60000 || !live()) return end(409);
+      if (job.kind !== "xi" || !f || !inScope(f) || job.at !== f.at - job.offset * 60000 || !live()) return finish(409, "invalid_or_expired_xi_job");
       const same = async () => JSON.stringify(await feed.discover(now())) === JSON.stringify(f);
+      stage = "fixture_before_search";
       if (!await same()) {
         await permit("changed");
-        return end(422);
+        return finish(422, "fixture_changed_before_search");
       }
+      stage = "provider_lineup";
       const xi = await feed.lineup(f);
-      if (!xi || !live()) return end(422);
+      if (!xi || !live()) return finish(422, xi ? "lineup_window_expired" : "provider_lineup_invalid");
       // The provider grid alone cannot prove confirmation. Keep non-search slots free.
-      if (!searchOffsets.includes(job.offset) || env.NASSR_TEST_SEARCH !== "true" || !config.openai?.apiKey) return end(204);
+      if (!searchOffsets.includes(job.offset) || env.NASSR_TEST_SEARCH !== "true" || !config.openai?.apiKey) return finish(204, "search_not_eligible");
+      stage = "discord_before_search";
       if (mode === "test-chat" && !(await roomCheck(config, channel, f, fetcher))) {
         await permit("duplicate");
-        return end(204);
+        return finish(204, "duplicate_before_search");
       }
-      if (!live() || !await permit("search")) return end(409);
-      const sources = await confirm(f, xi, config.openai.apiKey, fetcher, now);
-      if (!sources || !live()) return end(422);
+      stage = "search_permit";
+      if (!live() || !await permit("search")) return finish(409, "search_permit_unavailable");
+      stage = "confirmation";
+      let rejection = "confirmation_unavailable";
+      const sources = await confirm(f, xi, config.openai.apiKey, fetcher, now, reason => { rejection = reason; });
+      if (!sources || !live()) return finish(422, sources ? "confirmation_window_expired" : rejection);
+      stage = "fixture_after_search";
       if (!await same()) {
         await permit("changed");
-        return end(422);
+        return finish(422, "fixture_changed_after_search");
       }
-      if (JSON.stringify(await feed.lineup(f)) !== JSON.stringify(xi)) return end(422);
+      stage = "lineup_after_search";
+      if (!sameLineup(await feed.lineup(f), xi)) return finish(422, "lineup_changed_after_search");
       const content = render(f, xi, sources);
-      if (content.length > 1900 || content.includes("@") || !live()) return end(422);
+      if (content.length > 1900 || content.includes("@") || !live()) return finish(422, "content_invalid_or_late");
+      stage = "discord_after_search";
       const send = mode === "test-chat" ? await roomCheck(config, channel, f, fetcher) : null;
       if (mode === "test-chat" && !send) {
         await permit("duplicate");
-        return end(204);
+        return finish(204, "duplicate_after_search");
       }
-      if (!live() || !await permit("reserve") || !live()) return end(409);
+      stage = "reservation";
+      if (!live() || !await permit("reserve") || !live()) return finish(409, "reservation_unavailable");
+      stage = "delivery";
       if (send) await send(content);
-      console.log("Nassr test", f.id, send ? "sent" : "dry-run confirmed");
-      return end(204);
-    } catch { return end(503); }
+      return finish(204, send ? "sent" : "dry_run_confirmed");
+    } catch { return finish(503, stage + "_error"); }
   };
 }
