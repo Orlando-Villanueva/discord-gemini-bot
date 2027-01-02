@@ -1,3 +1,4 @@
+import { getafeHandler } from "../getafe/bridge.js";
 import { nassrHandler } from "../nassr/bridge.js";
 import { matchdayHandler } from "../matchday/bridge.js";
 import { createPublicKey, verify } from "node:crypto";
@@ -30,7 +31,7 @@ async function readBody(req) {
   return Buffer.concat(chunks, size);
 }
 
-export function createInteractionServer(config, { fetcher = fetch, matchdayClock = Date.now, nassrEnv } = {}) {
+export function createInteractionServer(config, { fetcher = fetch, matchdayClock = Date.now, nassrEnv, getafeEnv } = {}) {
   const publicKey = createPublicKey({
     key: Buffer.from(`${ED25519_PUBLIC_KEY_PREFIX}${config.publicKey}`, "hex"),
     format: "der",
@@ -39,6 +40,7 @@ export function createInteractionServer(config, { fetcher = fetch, matchdayClock
   const matchday = matchdayHandler({ ...config, secret: process.env.MATCHDAY_SECRET,
     clock: process.env.MATCHDAY_CLOCK, channel: process.env.DISCORD_MATCHDAY_CHANNEL_ID },
   { fetcher, now: matchdayClock });
+  const getafe = getafeHandler(config, { fetcher, now: matchdayClock, env: getafeEnv });
   const nassr = nassrHandler(config, { fetcher, now: matchdayClock, env: nassrEnv });
   const recentJobs = new Map();
   const history = createFollowUpHistory();
@@ -46,6 +48,7 @@ export function createInteractionServer(config, { fetcher = fetch, matchdayClock
 
   async function handleRequest(req, res) {
     const path = req.url?.split("?", 1)[0];
+    if (req.url === "/internal/getafe-2027") return getafe(req, res);
     if (req.url === "/internal/nassr-test") return nassr(req, res);
     if (req.url === "/internal/matchday") return matchday(req, res);
     if (req.method === "GET" && path === "/health") {

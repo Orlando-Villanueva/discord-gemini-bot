@@ -1,0 +1,9 @@
+{
+  "name": "radar-getafe-2027",
+  "main": "worker.js",
+  "compatibility_date": "2025-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "GETAFE", "class_name": "GetafeClock" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GetafeClock"] }]
+}
